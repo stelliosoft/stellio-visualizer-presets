@@ -1,0 +1,53 @@
+{
+  "format": "stvis/1",
+  "id": "fractal_molecules",
+  "name": "Fractal Molecules Deep-Zoom",
+  "author": "Stellio",
+  "version": "1.0.0",
+  "inputs": ["energy"],
+  "optional_inputs": ["beats"],
+  "wasm": {
+    "path": "update.wasm",
+    "memory_kb": 4096,
+    "max_instances": 0,
+    "max_vertices": 0,
+    "max_indices": 0
+  },
+  "targets": {
+    "scene": { "format": "rgba16f", "scale": 0.45, "feedback": true },
+    "bloom_a": { "format": "rgba16f", "scale": 0.25 },
+    "bloom_b": { "format": "rgba16f", "scale": 0.25 }
+  },
+  "passes": [
+    {
+      "id": "fractal",
+      "geometry": "fullscreen",
+      "shader": "fractal",
+      "target": "scene",
+      "reads": ["scene:prev"]
+    },
+    {
+      "id": "bloom_h",
+      "geometry": "fullscreen",
+      "shader": "blur_h",
+      "target": "bloom_a",
+      "optional": true,
+      "reads": ["scene"]
+    },
+    {
+      "id": "bloom_v",
+      "geometry": "fullscreen",
+      "shader": "blur_v",
+      "target": "bloom_b",
+      "optional": true,
+      "reads": ["bloom_a"]
+    },
+    {
+      "id": "composite",
+      "geometry": "fullscreen",
+      "shader": "composite",
+      "target": "screen",
+      "reads": ["scene", "bloom_b"]
+    }
+  ]
+}
