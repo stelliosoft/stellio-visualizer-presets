@@ -75,8 +75,8 @@ float sample_lyrics_mask(vec2 luv) {
         return 0.0;
     }
     vec4 s = stvis_sample_image(u_lyrics_tex, luv);
-    float edge_x = smoothstep(0.003, 0.025, luv.x) * smoothstep(0.997, 0.975, luv.x);
-    float edge_y = smoothstep(0.003, 0.04, luv.y) * smoothstep(0.997, 0.96, luv.y);
+    float edge_x = smoothstep(0.003, 0.025, luv.x) * (1.0 - smoothstep(0.975, 0.997, luv.x));
+    float edge_y = smoothstep(0.003, 0.04, luv.y) * (1.0 - smoothstep(0.96, 0.997, luv.y));
     return max(s.a, max(s.r, max(s.g, s.b))) * edge_x * edge_y;
 }
 
@@ -123,7 +123,7 @@ void main() {
 
     float y_norm = v_uv.y / max(bed_reach, 0.14);
     float bed_density = (1.0 - y_norm) * 1.08 + (fire_field - 0.42) * (0.95 + 0.35 * fire_surge);
-    float bed_mask = smoothstep(0.04, 0.82, bed_density) * smoothstep(1.28, 0.02, y_norm);
+    float bed_mask = smoothstep(0.04, 0.82, bed_density) * (1.0 - smoothstep(0.02, 1.28, y_norm));
 
     // Keep rich fiery gradient (deep red tips -> bright orange body -> golden-white base cores)
     float base_glow = exp(-v_uv.y * (has_lyrics ? 13.0 : 7.0)) * (0.32 + 0.35 * u_bass + 0.25 * fire_detail);
@@ -165,7 +165,7 @@ void main() {
 
             // Narrow and carve into flickering flame tongues with height
             float carve = smoothstep(0.14 + fi * 0.48, 0.78 + fi * 0.16, mix(tongue_field, wisp_field, fi * 0.55) + (1.0 - fi) * 0.34);
-            float taper = smoothstep(1.0, 0.0, fi);
+            float taper = 1.0 - smoothstep(0.0, 1.0, fi);
             float w = taper * taper;
             flame_accum += m * carve * w * 0.28;
             core_flame += m * w * taper * 0.18;
@@ -187,8 +187,9 @@ void main() {
 
         // Warm incandescent progress sweep across the lyric line
         float prog = clamp(u_lyric_progress, 0.0, 1.0);
-        float sung = smoothstep(prog + 0.06, prog - 0.04, luv.x);
-        float sweep_front = exp(-pow((luv.x - prog) * 14.0, 2.0));
+        float sung = 1.0 - smoothstep(prog - 0.04, prog + 0.06, luv.x);
+        float sweep_d = (luv.x - prog) * 14.0;
+        float sweep_front = exp(-sweep_d * sweep_d);
 
         // Crisp, glowing molten-gold / white-hot letters
         vec3 unsung_col = flame_color(0.74 + 0.16 * tongue_field, flame_mode) * 0.92;

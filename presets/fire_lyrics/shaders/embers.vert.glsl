@@ -4,7 +4,6 @@ layout(location=2) in vec4 a_inst_1; // r, g, b, a
 
 out vec2 v_uv;
 out vec4 v_color;
-out float v_stretch;
 
 void main() {
     float aspect_inv = u_resolution.y / max(u_resolution.x, 1.0);
@@ -14,5 +13,4 @@ void main() {
     gl_Position = vec4(a_inst_0.xy + offset, 0.0, 1.0);
     v_uv = a_quad_pos;
     v_color = a_inst_1;
-    v_stretch = stretch;
 }

@@ -1,6 +1,5 @@
 in vec2 v_uv;
 in vec4 v_color;
-in float v_stretch;
 out vec4 frag_color;
 
 void main() {
