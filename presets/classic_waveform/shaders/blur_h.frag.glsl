@@ -10,8 +10,8 @@ float gauss_w(int ai) {
 }
 
 void main() {
-    vec2 step_uv = vec2(1.8 / max(u_resolution.x, 1.0), 0.0);
-    float thresh = 0.62;
+    vec2 step_uv = vec2(1.45 / max(u_resolution.x, 1.0), 0.0);
+    float thresh = 0.55;
     vec3 sum = vec3(0.0);
     for (int i = -4; i <= 4; i++) {
         vec3 c = stvis_sample_target(u_pass_0, clamp(v_uv + step_uv * float(i), 0.001, 0.999)).rgb;

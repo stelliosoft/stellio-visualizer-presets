@@ -3,25 +3,25 @@
   "id": "classic_waveform",
   "name": "Classic Reactive Waveform",
   "author": "Stellio",
-  "version": "1.0.0",
-  "inputs": ["spectrum", "waveform", "energy", "history:0.5s", "lookahead:0.15s"],
+  "version": "2.0.0",
+  "inputs": ["spectrum", "waveform", "energy", "history:1.5s"],
   "optional_inputs": ["beats"],
   "params": {
-    "bloom": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Bloom" },
-    "wave_color": { "type": "color", "default": "#0DFAFF", "label": "Wave color" },
-    "show_grid": { "type": "bool", "default": true, "label": "Studio grid" },
-    "smoothness": { "type": "float", "default": 0.7, "min": 0.0, "max": 1.0, "label": "Smoothness" }
+    "bloom": { "type": "float", "default": 0.7, "min": 0.0, "max": 2.0, "label": "Bloom" },
+    "wave_color": { "type": "color", "default": "#FFFFFF", "label": "Wave color" },
+    "smoothness": { "type": "float", "default": 0.7, "min": 0.0, "max": 1.0, "label": "Smoothness" },
+    "bar_count": { "type": "int", "default": 76, "min": 32, "max": 120, "label": "Bar count" }
   },
   "modulators": {
-    "kick_env": { "source": "beat", "attack": 0.012, "release": 0.22 },
+    "kick_env": { "source": "beat", "attack": 0.015, "release": 0.24 },
     "energy_smooth": { "smooth": "energy", "tau": 0.14 },
-    "bass_smooth": { "smooth": "bass", "tau": 0.09 },
-    "drift": { "integrate": "energy", "speed": 0.6, "base": 0.15 }
+    "bass_smooth": { "smooth": "bass", "tau": 0.10 },
+    "drift": { "integrate": "energy", "speed": 0.45, "base": 0.12 }
   },
   "targets": {
-    "scene": { "format": "rgba16f", "scale": 1.0, "feedback": true },
-    "bloom_a": { "format": "rgba16f", "scale": 0.25 },
-    "bloom_b": { "format": "rgba16f", "scale": 0.25 }
+    "scene": { "format": "rgba16f", "scale": 1.0 },
+    "bloom_a": { "format": "rgba16f", "scale": 0.5 },
+    "bloom_b": { "format": "rgba16f", "scale": 0.5 }
   },
   "passes": [
     {
@@ -29,7 +29,7 @@
       "geometry": "fullscreen",
       "shader": "waveform",
       "target": "scene",
-      "reads": ["audio", "scene:prev"]
+      "reads": ["audio"]
     },
     {
       "id": "bloom_h",

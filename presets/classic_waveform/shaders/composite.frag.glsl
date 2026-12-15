@@ -7,14 +7,12 @@ vec3 aces_tonemap(vec3 x) {
 
 void main() {
     float kick = stvis_mod(0) * clamp(u_is_playing, 0.0, 1.0);
-    float energy = stvis_mod(1) * clamp(u_is_playing, 0.0, 1.0);
     float bloom_scale = clamp(stvis_param(0), 0.0, 2.0);
-    float bloom_strength = (0.36 + energy * 0.16 + kick * 0.14) * bloom_scale;
-    float exposure = 0.96 + kick * 0.08;
+    float bloom_strength = (0.30 + kick * 0.08) * bloom_scale;
 
     vec3 scene = stvis_sample_target(u_pass_0, v_uv).rgb;
     vec3 bloom = stvis_sample_target(u_pass_1, v_uv).rgb;
-    vec3 hdr = (scene + bloom * bloom_strength) * exposure;
+    vec3 hdr = scene + bloom * bloom_strength;
     vec3 ldr = aces_tonemap(hdr);
     ldr = pow(max(ldr, vec3(0.0)), vec3(1.0 / 2.2));
     float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
