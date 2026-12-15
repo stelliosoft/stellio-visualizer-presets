@@ -21,7 +21,8 @@ float sample_bar_raw(float u, float t_off, float phase) {
 
     // Subtle bar-to-bar harmonic variation so neighboring pills step organically.
     float micro = 0.68 + 0.32 * sin(u * 149.0 + t_off * 11.0);
-    float center_lift = 0.92 + 0.18 * exp(-pow((u - 0.5) * 3.5, 2.0));
+    float du_c = (u - 0.5) * 3.5;
+    float center_lift = 0.92 + 0.18 * exp(-du_c * du_c);
 
     return raw * (0.28 + 1.38 * packet) * micro * center_lift;
 }
@@ -43,8 +44,9 @@ float eval_bar_amp(float bar_idx, float num_bars, float smoothness, float playin
     gated = pow(gated, 1.10);
 
     // Gentle idle breathing when paused (minimal dots with a soft center pulse).
-    float idle = 0.022 * pow(0.5 + 0.5 * sin(u * 22.0 - u_time * 0.9), 3.0)
-               * exp(-pow((u - 0.5) * 2.8, 2.0));
+    float idle_s = clamp(0.5 + 0.5 * sin(u * 22.0 - u_time * 0.9), 0.0, 1.0);
+    float du_i = (u - 0.5) * 2.8;
+    float idle = 0.022 * (idle_s * idle_s * idle_s) * exp(-du_i * du_i);
 
     return mix(idle, gated, playing);
 }
