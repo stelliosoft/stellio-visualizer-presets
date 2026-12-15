@@ -13,6 +13,7 @@ Official source repository for Stellio's built-in `.stvis` music visualizer pres
 | [`fractal_molecules`](presets/fractal_molecules) | Fractal Molecules Deep-Zoom | 3D SDF fractal deep-zoom raymarching at scaled HDR resolution (`scale: 0.45`) with `scene:prev` temporal feedback and WASM-driven modulation |
 | [`galactic_journey`](presets/galactic_journey) | Galactic Journey | Multi-pass warp tunnel, 1,600 WASM-driven `instanced_quad` stars, and an additive audio-reactive HUD (`lookahead:0.15s`, spectrum + waveform) |
 | [`cover_shatter`](presets/cover_shatter) | Cover Art Shatter | Dynamic 1,000-shard 3D `mesh` (`depth: true`, `depth_test: true`, 3,036 vertices in `update.c`) textured with playing track `cover` art, plus 512 additive `instanced_quad` sparks |
+| [`fire_lyrics`](presets/fire_lyrics) | Ember Lyrics | Synced `lyrics` texture (`u_lyrics_tex`, `u_has_lyrics`, `u_lyric_progress`) with turbulent FBM flames rising directly off the letters, volumetric fire curtain fallback, 1,200 WASM-driven `instanced_quad` ember sparks, and live `params` (`fire_intensity`, `flame_palette`, `ember_density`) |
 
 ## Preset Layout
 
