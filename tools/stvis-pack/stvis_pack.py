@@ -1,0 +1,525 @@
+#!/usr/bin/env python3
+"""
+stvis-pack: Deterministic 5-step packager & headless verifier for Stellio .stvis (stvis/1) presets.
+
+Usage:
+  stvis_pack.py build <preset_src_dir> -o <out.stvis> [--verify] [--mp4 <out.mp4>] [--sheet <out.png>] [--frames 600]
+  stvis_pack.py verify <preset.stvis> [--mp4 <out.mp4>] [--sheet <out.png>] [--frames 600]
+"""
+
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+MODULE_DIR = SCRIPT_DIR.parent.parent
+PRELUDE_VERT = SCRIPT_DIR / "prelude" / "stvis_prelude.vert.glsl"
+PRELUDE_FRAG = SCRIPT_DIR / "prelude" / "stvis_prelude.frag.glsl"
+
+
+def resolve_native_include() -> Path:
+    candidates = [
+        SCRIPT_DIR / "include",
+        MODULE_DIR / "native" / "include",
+    ]
+    for c in candidates:
+        if (c / "stvis_abi.h").is_file():
+            return c
+    return candidates[0]
+
+
+NATIVE_INCLUDE = resolve_native_include()
+
+CACHE_DIR = Path.home() / ".cache" / "stellio-stvis"
+IS_WINDOWS = platform.system() == "Windows"
+SOKOL_SHDC = CACHE_DIR / "bin" / ("sokol-shdc.exe" if IS_WINDOWS else "sokol-shdc")
+WASM_CLANG = Path("/opt/homebrew/opt/emscripten/libexec/llvm/bin/clang")
+
+SOKOL_SHDC_BASE_URL = "https://raw.githubusercontent.com/floooh/sokol-tools-bin/master/bin"
+
+CANONICAL_TEX_SLOTS = {
+    "u_audio_tex": 0,
+    "u_cover_tex": 1,
+    "u_lyrics_tex": 2,
+    "u_asset_0": 3,
+    "u_asset_1": 4,
+    "u_asset_2": 5,
+    "u_asset_3": 6,
+    "u_pass_0": 7,
+    "u_pass_1": 8,
+    "u_pass_2": 9,
+    "u_pass_3": 10,
+}
+
+DEFAULT_FULLSCREEN_VS = """
+out vec2 v_uv;
+void main() {
+    vec2 p = vec2((gl_VertexIndex == 1) ? 3.0 : -1.0, (gl_VertexIndex == 2) ? 3.0 : -1.0);
+    gl_Position = vec4(p, 0.0, 1.0);
+    v_uv = p * 0.5 + 0.5;
+}
+"""
+
+SLUG_RE = re.compile(r"^[a-z0-9_-]{1,64}$")
+
+
+def fail(code: str, msg: str) -> None:
+    print(f"ERROR [{code}]: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def find_headless_bin(explicit: str | None) -> Path:
+    if explicit:
+        p = Path(explicit)
+        if p.is_file() and os.access(p, os.X_OK):
+            return p
+        fail("E_INTERNAL", f"stvis_headless not executable at {p}")
+    exe_name = "stvis_headless.exe" if IS_WINDOWS else "stvis_headless"
+    candidates = [
+        CACHE_DIR / "host" / "bin" / exe_name,
+        MODULE_DIR / "build" / "host" / "bin" / exe_name,
+    ]
+    which_bin = shutil.which(exe_name)
+    if which_bin:
+        candidates.append(Path(which_bin))
+    for c in candidates:
+        if c.is_file() and os.access(c, os.X_OK):
+            return c
+    # Build it automatically when running inside the stellio monorepo
+    build_sh = MODULE_DIR / "scripts" / "build_stvis.sh"
+    if build_sh.is_file():
+        out_dir = CACHE_DIR / "host"
+        subprocess.run([str(build_sh), "host", str(out_dir)], check=True)
+        built = out_dir / "bin" / exe_name
+        if built.is_file() and os.access(built, os.X_OK):
+            return built
+    fail(
+        "E_INTERNAL",
+        "stvis_headless binary not found (--verify is optional and requires a local stvis_headless build). "
+        "Omit --verify to build a ready-to-load .stvis bundle, and preview it live in the Stellio Browser Studio via Watch .stvis.",
+    )
+
+
+def _sokol_shdc_download_url() -> str:
+    sys_name = platform.system()
+    machine = platform.machine().lower()
+    is_arm64 = machine in ("arm64", "aarch64")
+    is_x64 = machine in ("x86_64", "amd64", "x64")
+
+    if sys_name == "Darwin":
+        if is_arm64:
+            return f"{SOKOL_SHDC_BASE_URL}/osx_arm64/sokol-shdc"
+        if is_x64:
+            return f"{SOKOL_SHDC_BASE_URL}/osx/sokol-shdc"
+    elif sys_name == "Linux":
+        if is_arm64:
+            return f"{SOKOL_SHDC_BASE_URL}/linux_arm64/sokol-shdc"
+        if is_x64:
+            return f"{SOKOL_SHDC_BASE_URL}/linux/sokol-shdc"
+    elif sys_name == "Windows":
+        if is_x64:
+            return f"{SOKOL_SHDC_BASE_URL}/win32/sokol-shdc.exe"
+
+    fail("E_INTERNAL", f"Unsupported platform for automatic sokol-shdc download: {sys_name} ({machine})")
+    return ""
+
+
+def ensure_shdc() -> Path:
+    if SOKOL_SHDC.is_file() and (IS_WINDOWS or os.access(SOKOL_SHDC, os.X_OK)):
+        return SOKOL_SHDC
+
+    url = _sokol_shdc_download_url()
+    SOKOL_SHDC.parent.mkdir(parents=True, exist_ok=True)
+    print(f"Downloading sokol-shdc to {SOKOL_SHDC}...", file=sys.stderr)
+    tmp_fd, tmp_name = tempfile.mkstemp(prefix="sokol-shdc-", dir=str(SOKOL_SHDC.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        os.close(tmp_fd)
+        with urllib.request.urlopen(url, timeout=60) as resp:
+            data = resp.read()
+        if not data:
+            fail("E_INTERNAL", f"Empty response downloading sokol-shdc from {url}")
+        tmp_path.write_bytes(data)
+        if not IS_WINDOWS:
+            tmp_path.chmod(tmp_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        os.replace(tmp_path, SOKOL_SHDC)
+    except SystemExit:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    except Exception as ex:
+        tmp_path.unlink(missing_ok=True)
+        fail("E_INTERNAL", f"Failed to download sokol-shdc from {url}: {ex}")
+
+    if not SOKOL_SHDC.is_file():
+        fail("E_INTERNAL", f"sokol-shdc not found at {SOKOL_SHDC}")
+    return SOKOL_SHDC
+
+
+def validate_manifest(src_dir: Path) -> dict:
+    mpath = src_dir / "manifest.json"
+    if not mpath.is_file():
+        fail("E_MANIFEST_SCHEMA", f"Missing {mpath}")
+    try:
+        m = json.loads(mpath.read_text(encoding="utf-8"))
+    except Exception as ex:
+        fail("E_MANIFEST_SCHEMA", f"Invalid JSON in manifest.json: {ex}")
+
+    if not isinstance(m, dict):
+        fail("E_MANIFEST_SCHEMA", "manifest.json root must be an object")
+
+    fmt = m.get("format")
+    if fmt != "stvis/1":
+        fail("E_FORMAT_VERSION", f"Unsupported format '{fmt}' (expected 'stvis/1')")
+
+    pid = m.get("id", "")
+    if not isinstance(pid, str) or not SLUG_RE.match(pid):
+        fail("E_MANIFEST_SCHEMA", f"Invalid preset id '{pid}'")
+
+    for req in ("name", "author", "version"):
+        if not isinstance(m.get(req), str) or not m[req]:
+            fail("E_MANIFEST_SCHEMA", f"Missing required string field '{req}'")
+
+    if not isinstance(m.get("inputs"), list):
+        fail("E_MANIFEST_SCHEMA", "Missing required array 'inputs'")
+
+    wasm_cfg = m.get("wasm")
+    if wasm_cfg is not None:
+        if not isinstance(wasm_cfg, dict):
+            fail("E_MANIFEST_SCHEMA", "'wasm' must be an object")
+        wpath = wasm_cfg.get("path", "update.wasm")
+        if not isinstance(wpath, str) or not wpath or wpath.startswith("/") or ".." in wpath or "\\" in wpath:
+            fail("E_MANIFEST_SCHEMA", f"Unsafe wasm path '{wpath}'")
+
+    assets = m.get("assets", [])
+    if len(assets) > 4:
+        fail("E_MANIFEST_SCHEMA", "Maximum 4 assets allowed")
+    seen_slots = set()
+    for a in assets:
+        slot = a.get("slot")
+        if not isinstance(slot, int) or slot < 0 or slot > 3 or slot in seen_slots:
+            fail("E_MANIFEST_SCHEMA", f"Invalid or duplicate asset slot {slot}")
+        seen_slots.add(slot)
+        ap = a.get("path", "")
+        if not ap.startswith("assets/") or ".." in ap:
+            fail("E_MANIFEST_SCHEMA", f"Invalid asset path '{ap}'")
+        if not (src_dir / ap).is_file():
+            fail("E_MANIFEST_SCHEMA", f"Asset file not found: {ap}")
+
+    targets = m.get("targets", {})
+    if len(targets) > 16:
+        fail("E_MANIFEST_SCHEMA", "Maximum 16 targets allowed")
+
+    passes = m.get("passes", [])
+    if not isinstance(passes, list) or len(passes) == 0 or len(passes) > 16:
+        fail("E_MANIFEST_SCHEMA", "'passes' must contain 1..16 passes")
+    if passes[-1].get("target") != "screen":
+        fail("E_MANIFEST_SCHEMA", "Final pass must target 'screen'")
+
+    # Check DAG acyclicity on non-:prev edges
+    adj: dict[str, set[str]] = {t: set() for t in targets}
+    for p in passes:
+        shd_name = p.get("shader", "")
+        if not isinstance(shd_name, str) or not SLUG_RE.match(shd_name):
+            fail("E_MANIFEST_SCHEMA", f"Pass '{p.get('id')}' has invalid shader name '{shd_name}'")
+        tgt = p.get("target")
+        if tgt != "screen" and tgt not in targets:
+            fail("E_MANIFEST_SCHEMA", f"Pass '{p.get('id')}' references unknown target '{tgt}'")
+        if p.get("depth_test") and (tgt == "screen" or not targets[tgt].get("depth")):
+            fail("E_MANIFEST_SCHEMA", f"Pass '{p.get('id')}' uses depth_test without depth:true target")
+        for r in p.get("reads", []):
+            if r in ("audio", "cover", "lyrics") or r.startswith("asset:"):
+                continue
+            is_prev = r.endswith(":prev")
+            tname = r[:-5] if is_prev else r
+            if tname not in targets:
+                fail("E_MANIFEST_SCHEMA", f"Pass '{p.get('id')}' reads unknown target '{tname}'")
+            if is_prev and not targets[tname].get("feedback"):
+                fail("E_MANIFEST_SCHEMA", f"Pass '{p.get('id')}' reads '{r}' but target has feedback:false")
+            if not is_prev and tgt != "screen":
+                if tname == tgt:
+                    fail("E_MANIFEST_SCHEMA", f"Pass '{p.get('id')}' reads and writes '{tgt}' without :prev")
+                adj[tname].add(tgt)
+
+    color = {t: 0 for t in targets}
+
+    def dfs(u: str) -> bool:
+        color[u] = 1
+        for v in adj[u]:
+            if color[v] == 1 or (color[v] == 0 and dfs(v)):
+                return True
+        color[u] = 2
+        return False
+
+    for t in targets:
+        if color[t] == 0 and dfs(t):
+            fail("E_MANIFEST_SCHEMA", "Cycle detected in render pass DAG")
+
+    return m
+
+
+def compile_wasm(src_dir: Path, manifest: dict, out_wasm: Path) -> None:
+    wasm_cfg = manifest.get("wasm")
+    if not wasm_cfg:
+        return
+    wpath = wasm_cfg.get("path", "update.wasm")
+    if not isinstance(wpath, str) or not wpath or wpath.startswith("/") or ".." in wpath or "\\" in wpath:
+        fail("E_MANIFEST_SCHEMA", f"Unsafe wasm path '{wpath}'")
+    c_src = src_dir / "update.c"
+    prebuilt = src_dir / wpath
+    if c_src.is_file():
+        if WASM_CLANG.is_file():
+            clang = WASM_CLANG
+        else:
+            found_clang = shutil.which("clang")
+            if not found_clang:
+                fail("E_WASM_ABI", "clang (with wasm32 target support) is required to compile update.c")
+            clang = Path(found_clang)
+        cmd = [
+            str(clang),
+            "--target=wasm32",
+            "-O3",
+            "-nostdlib",
+            f"-I{NATIVE_INCLUDE}",
+            "-Wl,--no-entry",
+            "-Wl,--export=stvis_get_context_ptr",
+            "-Wl,--export=stvis_init",
+            "-Wl,--export=stvis_update",
+            "-o",
+            str(out_wasm),
+            str(c_src),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            fail("E_WASM_ABI", f"wasm32 compile failed:\n{res.stderr}")
+    elif prebuilt.is_file():
+        shutil.copy2(prebuilt, out_wasm)
+    else:
+        fail("E_WASM_ABI", f"Manifest declares wasm '{wasm_cfg.get('path')}' but neither update.c nor prebuilt wasm exists")
+
+
+def normalize_msl_slots(msl_code: str) -> str:
+    """
+    SPIRV-Cross compacts MSL [[texture(n)]] and [[sampler(n)]] sequentially starting from 0.
+    Rewrite both texture2d<...> <name> [[texture(m)]] and sampler <name>_smp [[sampler(m)]]
+    to canonical slots 0..10 so stvis_core binds deterministically with zero reflection JSON.
+    """
+    def repl_tex(match: re.Match) -> str:
+        prefix, name = match.group(1), match.group(2)
+        slot = CANONICAL_TEX_SLOTS.get(name)
+        return f"{prefix}{name} [[texture({slot})]]" if slot is not None else match.group(0)
+
+    def repl_smp(match: re.Match) -> str:
+        prefix, name = match.group(1), match.group(2)
+        base = name[:-4] if name.endswith("_smp") else name
+        slot = CANONICAL_TEX_SLOTS.get(base)
+        return f"{prefix}{name} [[sampler({slot})]]" if slot is not None else match.group(0)
+
+    out = re.sub(r"(texture2d<[^>]+>\s+)(\w+)\s+\[\[texture\((\d+)\)\]\]", repl_tex, msl_code)
+    out = re.sub(r"(sampler\s+)(\w+)\s+\[\[sampler\((\d+)\)\]\]", repl_smp, out)
+    return out
+
+
+def compile_shaders(src_dir: Path, manifest: dict, out_shaders_dir: Path) -> None:
+    shdc = ensure_shdc()
+    out_shaders_dir.mkdir(parents=True, exist_ok=True)
+    vert_prelude = PRELUDE_VERT.read_text(encoding="utf-8")
+    frag_prelude = PRELUDE_FRAG.read_text(encoding="utf-8")
+
+    shader_names = sorted({p["shader"] for p in manifest["passes"]})
+    with tempfile.TemporaryDirectory(prefix="stvis_shdc_") as tmp:
+        tmp_path = Path(tmp)
+        for shd in shader_names:
+            fs_src_path = src_dir / "shaders" / f"{shd}.frag.glsl"
+            if not fs_src_path.is_file():
+                # Also allow <shd>.glsl shorthand for fragment-only presets
+                alt = src_dir / "shaders" / f"{shd}.glsl"
+                if alt.is_file():
+                    fs_src_path = alt
+                else:
+                    fail("E_SHADER_COMPILE", f"Missing fragment shader shaders/{shd}.frag.glsl")
+
+            vs_src_path = src_dir / "shaders" / f"{shd}.vert.glsl"
+            vs_body = vs_src_path.read_text(encoding="utf-8") if vs_src_path.is_file() else DEFAULT_FULLSCREEN_VS
+            fs_body = fs_src_path.read_text(encoding="utf-8")
+
+            combined = (
+                "@vs vs\n"
+                + vert_prelude
+                + "\n"
+                + vs_body
+                + "\n@end\n\n@fs fs\n"
+                + frag_prelude
+                + "\n"
+                + fs_body
+                + "\n@end\n\n@program prog vs fs\n"
+            )
+            in_glsl = tmp_path / f"{shd}.glsl"
+            in_glsl.write_text(combined, encoding="utf-8")
+            out_prefix = tmp_path / shd
+
+            res = subprocess.run(
+                [
+                    str(shdc),
+                    "-i",
+                    str(in_glsl),
+                    "-o",
+                    str(out_prefix),
+                    "-l",
+                    "glsl300es:metal_macos:glsl410",
+                    "-f",
+                    "bare",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            if res.returncode != 0:
+                fail("E_SHADER_COMPILE", f"sokol-shdc failed for '{shd}':\n{res.stderr}\n{res.stdout}")
+
+            # Copy & normalize emitted backend shaders
+            shutil.copy2(tmp_path / f"{shd}_prog_glsl300es_vertex.glsl", out_shaders_dir / f"{shd}.gles300.vert")
+            shutil.copy2(tmp_path / f"{shd}_prog_glsl300es_fragment.glsl", out_shaders_dir / f"{shd}.gles300.frag")
+            shutil.copy2(tmp_path / f"{shd}_prog_glsl410_vertex.glsl", out_shaders_dir / f"{shd}.gl330.vert")
+            shutil.copy2(tmp_path / f"{shd}_prog_glsl410_fragment.glsl", out_shaders_dir / f"{shd}.gl330.frag")
+
+            msl_vs = (tmp_path / f"{shd}_prog_metal_macos_vertex.metal").read_text(encoding="utf-8")
+            msl_fs = (tmp_path / f"{shd}_prog_metal_macos_fragment.metal").read_text(encoding="utf-8")
+            (out_shaders_dir / f"{shd}.msl.vert").write_text(msl_vs, encoding="utf-8")
+            (out_shaders_dir / f"{shd}.msl.frag").write_text(normalize_msl_slots(msl_fs), encoding="utf-8")
+
+
+def write_deterministic_zip(stage_dir: Path, out_zip: Path) -> None:
+    out_zip.parent.mkdir(parents=True, exist_ok=True)
+    files = sorted(p for p in stage_dir.rglob("*") if p.is_file())
+    with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for f in files:
+            rel = f.relative_to(stage_dir).as_posix()
+            zi = zipfile.ZipInfo(rel, date_time=(2026, 1, 1, 0, 0, 0))
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(zi, f.read_bytes())
+
+
+def run_verify(stvis_path: Path, headless: Path, frames: int, width: int, height: int,
+               preview_out: Path | None, sheet_out: Path | None, mp4_out: Path | None) -> None:
+    cmd = [
+        str(headless),
+        str(stvis_path),
+        "--frames", str(frames),
+        "--width", str(width),
+        "--height", str(height),
+    ]
+    if preview_out:
+        cmd += ["--preview", str(preview_out)]
+    if sheet_out:
+        cmd += ["--sheet", str(sheet_out)]
+    if mp4_out:
+        cmd += ["--mp4", str(mp4_out)]
+    res = subprocess.run(cmd, text=True)
+    if res.returncode != 0:
+        sys.exit(res.returncode)
+
+
+def cmd_build(args: argparse.Namespace) -> None:
+    src_dir = Path(args.src_dir).resolve()
+    manifest = validate_manifest(src_dir)
+    out_zip = Path(args.output).resolve() if args.output else Path(f"{manifest['id']}.stvis").resolve()
+
+    with tempfile.TemporaryDirectory(prefix="stvis_stage_") as stage:
+        stage_dir = Path(stage)
+        shutil.copy2(src_dir / "manifest.json", stage_dir / "manifest.json")
+
+        # Assets
+        for a in manifest.get("assets", []):
+            dst = stage_dir / a["path"]
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_dir / a["path"], dst)
+
+        # Optional WASM
+        if manifest.get("wasm"):
+            wasm_dst = stage_dir / manifest["wasm"].get("path", "update.wasm")
+            wasm_dst.parent.mkdir(parents=True, exist_ok=True)
+            compile_wasm(src_dir, manifest, wasm_dst)
+
+        # Shaders
+        compile_shaders(src_dir, manifest, stage_dir / "shaders")
+
+        # Write archive (pre-verify)
+        write_deterministic_zip(stage_dir, out_zip)
+
+        # Optional headless 600-frame verify + preview.webp
+        if args.verify:
+            headless = find_headless_bin(args.headless)
+            preview_path = stage_dir / "preview.webp"
+            run_verify(
+                out_zip,
+                headless,
+                frames=args.frames,
+                width=args.width,
+                height=args.height,
+                preview_out=preview_path,
+                sheet_out=Path(args.sheet).resolve() if args.sheet else None,
+                mp4_out=Path(args.mp4).resolve() if args.mp4 else None,
+            )
+            if preview_path.is_file():
+                write_deterministic_zip(stage_dir, out_zip)
+
+    print(f"Packed {out_zip} ({out_zip.stat().st_size} bytes)")
+
+
+def cmd_verify(args: argparse.Namespace) -> None:
+    stvis_path = Path(args.stvis_file).resolve()
+    headless = find_headless_bin(args.headless)
+    run_verify(
+        stvis_path,
+        headless,
+        frames=args.frames,
+        width=args.width,
+        height=args.height,
+        preview_out=Path(args.preview).resolve() if args.preview else None,
+        sheet_out=Path(args.sheet).resolve() if args.sheet else None,
+        mp4_out=Path(args.mp4).resolve() if args.mp4 else None,
+    )
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="stvis-pack", description="Stellio .stvis preset packager & verifier")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    b = sub.add_parser("build", help="Build a .stvis bundle from source directory")
+    b.add_argument("src_dir", help="Preset source directory")
+    b.add_argument("-o", "--output", help="Output .stvis path")
+    b.add_argument("--verify", action="store_true", help="Run headless verification and embed preview.webp")
+    b.add_argument("--frames", type=int, default=600)
+    b.add_argument("--width", type=int, default=540)
+    b.add_argument("--height", type=int, default=960)
+    b.add_argument("--sheet", help="Optional 4-frame contact sheet PNG path")
+    b.add_argument("--mp4", help="Optional 60fps MP4 output path")
+    b.add_argument("--headless", help="Explicit path to stvis_headless binary")
+    b.set_defaults(func=cmd_build)
+
+    v = sub.add_parser("verify", help="Verify an existing .stvis bundle headlessly")
+    v.add_argument("stvis_file", help="Path to .stvis bundle")
+    v.add_argument("--frames", type=int, default=600)
+    v.add_argument("--width", type=int, default=540)
+    v.add_argument("--height", type=int, default=960)
+    v.add_argument("--preview", help="Optional preview.webp output path")
+    v.add_argument("--sheet", help="Optional 4-frame contact sheet PNG path")
+    v.add_argument("--mp4", help="Optional 60fps MP4 output path")
+    v.add_argument("--headless", help="Explicit path to stvis_headless binary")
+    v.set_defaults(func=cmd_verify)
+
+    args = ap.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

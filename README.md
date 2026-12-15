@@ -26,19 +26,28 @@ presets/<id>/
 └── assets/                # Optional PNG/JPEG/WebP textures (slots 0..3)
 ```
 
-## Packing & Verifying
+## Packing & Previewing
 
-Presets are compiled and verified with `stvis_pack.py` (which cross-compiles GLSL 450 via `sokol-shdc` to GLES 3.00, Metal, and Desktop GL 4.10, compiles optional `update.c` to `wasm32`, and runs the headless verifier).
+This repository bundles the standalone `stvis-pack` packager (`tools/stvis-pack/stvis_pack.py`), shader preludes, and `stvis_abi.h`. On first run, `stvis_pack.py` automatically downloads `sokol-shdc` into `~/.cache/stellio-stvis/bin/` (macOS arm64/x64, Linux x64/arm64, Windows x64) and cross-compiles GLSL 450 to GLES 3.00, Metal MSL, and Desktop GL 4.10 — with zero `stellio` monorepo dependencies.
+
+```sh
+git clone https://github.com/stelliosoft/stellio-visualizer-presets.git
+python3 stellio-visualizer-presets/tools/stvis-pack/stvis_pack.py build ./my_preset -o my_preset.stvis
+```
+
+To pack one of the official presets right away:
+
+```sh
+python3 tools/stvis-pack/stvis_pack.py build presets/classic_waveform -o classic_waveform.stvis
+```
+
+Drag and drop the resulting `.stvis` file into the Stellio Browser Studio (or click **Watch `.stvis`** over HTTPS / `localhost` in Chromium for instant hot-reload on every rebuild). Optional `--verify` (600-frame headless check + `preview.webp` + `--sheet` / `--mp4`) is also supported when a local `stvis_headless` binary is available.
+
+### Rebuilding all built-in presets (Stellio contributors)
 
 From a sibling `stellio` checkout (`../stellio` alongside this repository):
 
 ```sh
-# Pack and headlessly verify a single preset
-python3 ../stellio/player/feature/visualizer_stvis/tools/stvis-pack/stvis_pack.py build \
-  presets/classic_waveform -o /tmp/classic_waveform.stvis \
-  --verify --sheet /tmp/classic_waveform_sheet.png
-
-# Pack and verify all 7 built-in presets into stellio's presets/built/
 ../stellio/player/feature/visualizer_stvis/scripts/pack_builtin_presets.sh
 ```
 
@@ -46,6 +55,6 @@ Override the preset repo location when invoking `pack_builtin_presets.sh` with `
 
 ## `stvis/1` Format Reference
 
-- **ABI & Uniforms:** `player/feature/visualizer_stvis/native/include/stvis_abi.h` (in `stellio`)
-- **Shader Preludes:** `player/feature/visualizer_stvis/tools/stvis-pack/prelude/stvis_prelude.{vert,frag}.glsl`
-- **Browser Previewer & Live Docs:** `player/feature/visualizer_stvis/web/`
+- **Packager CLI:** [`tools/stvis-pack/stvis_pack.py`](tools/stvis-pack/stvis_pack.py)
+- **ABI & Uniforms:** [`tools/stvis-pack/include/stvis_abi.h`](tools/stvis-pack/include/stvis_abi.h)
+- **Shader Preludes:** [`tools/stvis-pack/prelude/stvis_prelude.{vert,frag}.glsl`](tools/stvis-pack/prelude/)
