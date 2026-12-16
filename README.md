@@ -18,6 +18,12 @@ One `.stvis` runs unchanged on Android (OpenGL ES 3; compute needs 3.1+), iOS an
 | [`fire_lyrics`](presets/fire_lyrics) | Ember Lyrics | Synced `lyrics` texture (`u_lyrics_tex`, `u_has_lyrics`, `u_lyric_progress`) with turbulent FBM flames rising directly off the letters, volumetric fire curtain fallback, 1,200 WASM-driven `instanced_quad` ember sparks, and live `params` (`fire_intensity`, `flame_palette`, `ember_density`) |
 | [`pulse_nebula`](presets/pulse_nebula) | Pulse Nebula | Compute demo: 262,144 particles simulated in a compute pass (`requires: ["compute"]`, `buffers`, `threads`) and drawn by GPU instancing (`instance_buffer`), `scene:prev` trails, optional bloom |
 
+[`examples/`](examples/) holds presets that are not built in:
+
+| Folder | Name | Shows |
+| --- | --- | --- |
+| [`dune_sand`](examples/dune_sand) | Dune Sand | 786,432 compute-simulated sand grains over a CC0 dune photo (`asset:0`), kicks make grains hop (`u_beat_impulse`), a 1x1 feedback `drive` pass for gusts |
+
 ## Preset Layout
 
 ```text
