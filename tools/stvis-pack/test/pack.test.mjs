@@ -24,6 +24,7 @@ test('every preset packs to its expected entries, sources in src/', async () => 
     const { zip } = await packer.pack(files);
     const entries = unzipSync(zip);
     got[id] = Object.fromEntries(Object.keys(entries).sort().map(n => [n, sha(entries[n])]));
+    assert.ok(entries['src/manifest.json'], `${id}: src/manifest.json (Remix starts from it)`);
     for (const [p, b] of Object.entries(files)) {
       if (entries[`src/${p}`]) assert.deepEqual(entries[`src/${p}`], b, `${id}: src/${p}`);
       else assert.deepEqual(entries[p], b, `${id}: ${p} at the root, not again in src/`);
