@@ -15,6 +15,7 @@
 #define u_shuffle           (_stvis_f[4].x)
 #define u_transition        (_stvis_f[4].y)
 #define u_count             (_stvis_f[4].z)
+#define u_quality           (_stvis_f[4].w)
 #define u_event_times       (_stvis_f[5])
 #define u_bpm               (_stvis_f[6].x)
 #define u_beat_phase        (_stvis_f[6].y)

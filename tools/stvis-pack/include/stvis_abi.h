@@ -117,7 +117,7 @@ typedef struct StvisFrameBlock {
     float u_shuffle;              /* 64..67 */
     float u_transition;           /* 68..71 */
     float u_count;                /* 72..75: compute threads or GPU instances of this pass (0 otherwise) */
-    float _pad1;                  /* 76..79 */
+    float u_quality;              /* 76..79: quality tier: 0 High, 1 Balanced, 2 Low-End, 3 Minimal */
     float u_event_times[4];       /* 80..95 */
     float u_bpm;                  /* 96..99 */
     float u_beat_phase;           /* 100..103 */
