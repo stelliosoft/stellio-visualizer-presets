@@ -417,7 +417,12 @@ export function createPacker(deps) {
     }
     timings.shadersMs = performance.now() - t0;
 
-    for (const p of Object.keys(files).filter(isSourcePath)) stage[`src/${p}`] = bytes(files[p]);
+    /* an asset shipped as is (assets/dune.jpg) is not copied again: it would count twice toward the share limit;
+     * Remix takes it from the bundle's root */
+    const sameAt = (p, b) => stage[p] && stage[p].length === b.length && stage[p].every((v, i) => v === b[i]);
+    for (const p of Object.keys(files).filter(isSourcePath)) {
+      if (!sameAt(p, bytes(files[p]))) stage[`src/${p}`] = bytes(files[p]);
+    }
     Object.assign(stage, extra);
 
     t0 = performance.now();

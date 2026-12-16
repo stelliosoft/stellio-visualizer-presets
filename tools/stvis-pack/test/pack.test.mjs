@@ -24,7 +24,10 @@ test('every preset packs to its expected entries, sources in src/', async () => 
     const { zip } = await packer.pack(files);
     const entries = unzipSync(zip);
     got[id] = Object.fromEntries(Object.keys(entries).sort().map(n => [n, sha(entries[n])]));
-    for (const [p, b] of Object.entries(files)) assert.deepEqual(entries[`src/${p}`], b, `${id}: src/${p}`);
+    for (const [p, b] of Object.entries(files)) {
+      if (entries[`src/${p}`]) assert.deepEqual(entries[`src/${p}`], b, `${id}: src/${p}`);
+      else assert.deepEqual(entries[p], b, `${id}: ${p} at the root, not again in src/`);
+    }
     assert.deepEqual((await packer.pack(files)).zip, zip, `${id}: same bytes twice`);
   }
   if (process.env.UPDATE_EXPECTED) fs.writeFileSync(expectedPath, JSON.stringify(got, null, 1) + '\n');
