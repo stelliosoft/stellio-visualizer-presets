@@ -27,7 +27,8 @@ presets/<id>/
 ├── shaders/
 │   ├── <shader>.frag.glsl   # GLSL 450 fragment shader body (no #version)
 │   ├── <shader>.vert.glsl   # Optional vertex shader (for instanced_quad / mesh passes)
-│   └── <shader>.comp.glsl   # Compute shader (for compute passes; workgroup 64)
+│   ├── <shader>.comp.glsl   # Compute shader (for compute passes; workgroup 64)
+│   └── <any>.glsl           # Optional shared code: #include "shaders/<any>.glsl" (path from the preset folder)
 └── assets/                  # Optional PNG/JPEG textures (slots 0..3; no WebP)
 ```
 
@@ -43,7 +44,7 @@ npx stvis-pack build ./my_preset --watch
 ```
 
 - **Source inside:** every `.stvis` carries its preset folder under `src/` (manifest, shaders, `update.c`, assets), so anyone can remix it: `unzip x.stvis 'src/*'`. The players never read it.
-- **Errors** point at your own files: `shaders/main.frag.glsl:12:0: error: 'foo' : undeclared identifier [E_SHADER_COMPILE]`. Pasted Shadertoy code gets `hint` lines (`iTime is u_time`).
+- **Errors** point at your own files: `shaders/main.frag.glsl:12:0: error: 'foo' : undeclared identifier [E_SHADER_COMPILE]`. Pasted Shadertoy code gets `hint` lines (`iTime is u_time`). An error in an `#include`d file points at that file's line.
 - **`--watch`** rebuilds on each save and writes `<preset>/.stvis/status.json` (`generation`, `state`, `diagnostics`): an agent edits, waits for the next generation and reads it. Format: [API reference](https://stellio.ru/visualizer) §8.
 - **`--verify`** (with a local `stvis_headless`): 600 headless frames, `preview.webp`, `--sheet` / `--mp4`.
 

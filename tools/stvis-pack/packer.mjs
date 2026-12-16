@@ -217,6 +217,87 @@ function shaderHints(file, src) {
   return SHADER_HINTS.filter(([re]) => re.test(src)).map(([, message]) => ({ file, line: 0, col: 0, severity: 'hint', code: '', message }));
 }
 
+const INCLUDE_RE = /^[ \t]*#[ \t]*include[ \t]+"([^"]*)"[ \t]*(\/\/.*)?$/;
+
+/**
+ * A shader file's lines with each `#include "path"` (from the preset folder) spliced in, every file once per shader,
+ * and `map`: the [file, line] each output line came from.
+ */
+function expandIncludes(file, files, seen = new Set([file])) {
+  const lines = [], map = [];
+  text(files[file]).split('\n').forEach((ln, i) => {
+    const inc = INCLUDE_RE.exec(ln)?.[1];
+    if (inc === undefined || seen.has(inc)) {
+      lines.push(inc === undefined ? ln : '');
+      map.push([file, i + 1]);
+      return;
+    }
+    if (!inc.endsWith('.glsl') || !isSourcePath(inc) || !(inc in files)) {
+      const message = `#include "${inc}" not found: a .glsl file named by its path from the preset folder`
+        + ` (e.g. #include "shaders/common.glsl")`;
+      throw new PackError('E_SHADER_COMPILE', message, [{ file, line: i + 1, col: 0, severity: 'error', code: 'E_SHADER_COMPILE', message }]);
+    }
+    seen.add(inc);
+    const sub = expandIncludes(inc, files, seen);
+    lines.push(...sub.lines);
+    map.push(...sub.map);
+  });
+  return { lines, map };
+}
+
+/** The packer's lines (null in the map) and the user's ({lines, map}) as one source and its line map (index = line - 1). */
+function assemble(pieces) {
+  const lines = [], map = [];
+  for (const p of pieces) {
+    const own = typeof p === 'string' ? { lines: p.split('\n'), map: [] } : p;
+    lines.push(...own.lines);
+    for (let i = 0; i < own.lines.length; i++) map.push(own.map[i] ?? null);
+  }
+  return { src: lines.join('\n'), map };
+}
+
+/*
+ * WGSL shifts only by a u32 and Tint's SPIR-V reader sometimes keeps GLSL's signed shift amount (`i >> j` of two ints
+ * in a branchy main: "no matching overload for 'operator >> (i32, i32)'"). The fix an author would write by hand: every
+ * shift amount through stvis_shamt(), which makes it unsigned at the same width. Used only when that error happens, so a
+ * shader that compiles keeps its exact output.
+ */
+const SHAMT_FNS = 'uint stvis_shamt(int x) { return uint(x); } uint stvis_shamt(uint x) { return x; } '
+  + [2, 3, 4].map(n => `uvec${n} stvis_shamt(ivec${n} x) { return uvec${n}(x); } uvec${n} stvis_shamt(uvec${n} x) { return x; }`).join(' ');
+const SHIFT_TOKENS = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|^[ \t]*#[^\n]*|\s+|\w+|>>=|<<=|>>|<<|&&|\|\||[<>=!+\-*/%&|^]=|\+\+|--|[\s\S]/gm;
+const SHIFT_STOP = new Set(['<', '>', '<=', '>=', '==', '!=', '&', '^', '|', '&&', '||', '?', ':', '=', '+=', '-=', '*=', '/=',
+  '%=', '&=', '|=', '^=', '>>', '<<', '>>=', '<<=', ',', ';', '{', '}']);
+const ASSIGN_STOP = new Set([',', ';', '{', '}']);
+
+/** `a >> b` and `a >>= b` (and `<<`) as `a >> stvis_shamt(b)`; inserts only, so lines keep their numbers. */
+function unsignedShifts(src) {
+  const toks = src.match(SHIFT_TOKENS) ?? [];
+  const blank = t => /^\s/.test(t) || t.startsWith('//') || t.startsWith('/*') || /^[ \t]*#/.test(t);
+  const pre = new Map(), post = new Map();
+  toks.forEach((t, i) => {
+    if (!['>>', '<<', '>>=', '<<='].includes(t)) return;
+    const stop = t.endsWith('=') ? ASSIGN_STOP : SHIFT_STOP;
+    let first = -1, last = -1, depth = 0;
+    for (let j = i + 1; j < toks.length; j++) {
+      const u = toks[j];
+      if (blank(u)) continue;
+      if (u === '(' || u === '[') depth++;
+      else if (u === ')' || u === ']') { if (depth-- === 0) break; }
+      else if (depth === 0 && stop.has(u)) break;
+      if (first < 0) first = j;
+      last = j;
+    }
+    if (first < 0) return;
+    pre.set(first, (pre.get(first) ?? '') + 'stvis_shamt(');
+    post.set(last, (post.get(last) ?? '') + ')');
+  });
+  return toks.map((t, i) => (pre.get(i) ?? '') + t + (post.get(i) ?? '')).join('');
+}
+
+function withUnsignedShifts(pieces) {
+  return pieces.flatMap(p => (typeof p === 'string' ? [p] : [SHAMT_FNS, { lines: unsignedShifts(p.lines.join('\n')).split('\n'), map: p.map }]));
+}
+
 function normalizeMslSlots(code, slots) {
   code = code.replace(/(texture2d<[^>]+>\s+)(\w+)\s+\[\[texture\((\d+)\)\]\]/g, (m, p, n) => (n in slots ? `${p}${n} [[texture(${slots[n]})]]` : m));
   return code.replace(/(sampler\s+)(\w+)\s+\[\[sampler\((\d+)\)\]\]/g, (m, p, n) => {
@@ -291,14 +372,22 @@ export function createPacker(deps) {
   }
 
   // "<path>:<line>:<col>: error: msg" in the combined file → the user's file and line.
-  function shaderDiagnostics(log, segments, fallbackFile) {
+  function shaderDiagnostics(log, map, fallbackFile) {
     const diags = [];
     for (const m of log.matchAll(/^(.*?):(\d+):(\d+)?:?\s*(error|warning):\s*(.*)$/gm)) {
-      const line = +m[2];
-      const seg = segments.find(s => line >= s.start && line < s.start + s.lines);
+      const at = map[+m[2] - 1];
       const d = { severity: m[4], code: 'E_SHADER_COMPILE', message: m[5].trim() };
-      diags.push(seg ? { file: seg.file, line: line - seg.start + 1, col: m[3] ? +m[3] : 0, ...d }
-        : { file: fallbackFile, line: 0, col: 0, ...d, message: `${d.message} (in the stvis prelude: a name of yours clashes with a prelude name such as u_time or frag_color?)` });
+      if (at) {
+        diags.push({ file: at[0], line: at[1], col: m[3] ? +m[3] : 0, ...d });
+        continue;
+      }
+      // Tint (the WGSL translation) repeats "error:" and points at no line of the source
+      const wgsl = /^error:\s*/.test(d.message);
+      d.message = d.message.replace(/^error:\s*/, '');
+      const why = wgsl ? 'in the WGSL (WebGPU) translation, which is stricter than GLSL'
+        : /don't match inputs of fs/.test(d.message) ? "a fragment shader's `in` list must match its vertex shader's `out` list (the default vertex shader writes `out vec2 v_uv`: declare `in vec2 v_uv;`)"
+          : 'in the stvis prelude: a name of yours clashes with a prelude name such as u_time or frag_color?';
+      diags.push({ file: fallbackFile, line: 0, col: 0, ...d, message: `${d.message} (${why})` });
     }
     if (!diags.some(d => d.severity === 'error')) {
       diags.push({ file: fallbackFile, line: 0, col: 0, severity: 'error', code: 'E_SHADER_COMPILE', message: log.trim().split('\n').slice(-3).join(' ') || 'sokol-shdc failed' });
@@ -306,25 +395,26 @@ export function createPacker(deps) {
     return diags;
   }
 
-  async function compileShader(name, combined, segments, files, langs) {
-    const r = await runShdc(name, combined, langs);
+  async function compileShader(name, pieces, files, langs) {
+    let { src, map } = assemble(pieces);
+    let r = await runShdc(name, src, langs);
+    if (!r.ok && /no matching overload for 'operator (>>|<<) /.test(r.log)) {
+      ({ src, map } = assemble(withUnsignedShifts(pieces)));
+      const again = await runShdc(name, src, langs);
+      if (again.ok) r = again;
+    }
     if (r.ok) return r.files;
-    const userFiles = segments.map(s => s.file);
-    const diags = shaderDiagnostics(r.log, segments, userFiles[userFiles.length - 1]);
+    const userFiles = [...new Set(map.filter(Boolean).map(([f]) => f))];
+    const own = pieces.filter(p => typeof p !== 'string');
+    const diags = shaderDiagnostics(r.log, map, own[own.length - 1].map[0][0]);
     for (const f of userFiles) diags.push(...shaderHints(f, text(files[f])));
     throw new PackError('E_SHADER_COMPILE', `sokol-shdc failed for '${name}':\n${r.log}`, diags);
   }
 
-  function combineRender(vsFile, vsBody, fsFile, fsBody) {
-    // Where the user's bodies land, so errors map to their own file and line.
-    const parts = ['@vs vs\n', preludes.vert, '\n'];
-    const lineOf = () => parts.join('').split('\n').length;
-    const segments = [];
-    if (vsFile) segments.push({ file: vsFile, start: lineOf(), lines: vsBody.split('\n').length });
-    parts.push(vsBody, '\n@end\n\n@fs fs\n', preludes.frag, '\n');
-    segments.push({ file: fsFile, start: lineOf(), lines: fsBody.split('\n').length });
-    parts.push(fsBody, '\n@end\n\n@program prog vs fs\n');
-    return { src: parts.join(''), segments };
+  function renderPieces(vsFile, fsFile, files) {
+    const vs = vsFile ? expandIncludes(vsFile, files) : { lines: DEFAULT_FULLSCREEN_VS.split('\n'), map: [] };
+    return ['@vs vs', preludes.vert, vs, '@end', '', '@fs fs', preludes.frag, expandIncludes(fsFile, files), '@end', '',
+      '@program prog vs fs', ''];
   }
 
   async function compileWasm(files) {
@@ -400,8 +490,7 @@ export function createPacker(deps) {
         if (!(fsFile in files)) fail('E_SHADER_COMPILE', `Missing fragment shader shaders/${shd}.frag.glsl`, `shaders/${shd}.frag.glsl`);
       }
       const vsFile = `shaders/${shd}.vert.glsl` in files ? `shaders/${shd}.vert.glsl` : null;
-      const { src, segments } = combineRender(vsFile, vsFile ? text(files[vsFile]) : DEFAULT_FULLSCREEN_VS, fsFile, text(files[fsFile]));
-      const out = await compileShader(shd, src, segments, files, RENDER_LANGS);
+      const out = await compileShader(shd, renderPieces(vsFile, fsFile, files), files, RENDER_LANGS);
       for (const [lang, ext] of RENDER_LANGS) {
         for (const [stg, outStg] of [['vertex', 'vert'], ['fragment', 'frag']]) {
           let code = out[`${shd}_prog_${lang}_${stg}.${SHDC_SUFFIX[lang]}`];
@@ -413,10 +502,8 @@ export function createPacker(deps) {
     for (const shd of [...new Set(passes.filter(p => 'compute' in p).map(p => p.compute))].sort()) {
       const csFile = `shaders/${shd}.comp.glsl`;
       if (!(csFile in files)) fail('E_SHADER_COMPILE', `Missing compute shader ${csFile}`, csFile);
-      const head = `@cs cs\n${preludes.comp}\n`;
-      const body = text(files[csFile]);
-      const segments = [{ file: csFile, start: head.split('\n').length, lines: body.split('\n').length }];
-      const out = await compileShader(shd, `${head}${body}\n@end\n\n@program prog cs\n`, segments, files, COMPUTE_LANGS);
+      const pieces = ['@cs cs', preludes.comp, expandIncludes(csFile, files), '@end', '', '@program prog cs', ''];
+      const out = await compileShader(shd, pieces, files, COMPUTE_LANGS);
       for (const [lang, ext] of COMPUTE_LANGS) {
         let code = out[`${shd}_prog_${lang}_compute.${SHDC_SUFFIX[lang]}`];
         if (lang === 'metal_macos') code = normalizeMslSlots(code, CANONICAL_TEX_SLOTS);

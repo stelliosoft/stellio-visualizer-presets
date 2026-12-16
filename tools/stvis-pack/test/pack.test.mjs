@@ -99,3 +99,30 @@ test('a WebP asset is refused, naming the asset and what to use', async () => {
   assert.equal(e.message, 'Asset assets/cockpit.webp: WebP is not supported: save it as PNG or JPEG');
   assert.equal(e.diagnostics[0].file, 'assets/cockpit.webp');
 });
+
+test('an int shift amount packs for WGSL (Tint wants u32), the other targets too', async () => {
+  const f = 'shaders/waveform.frag.glsl';
+  const files = readTree(path.join(presetsDir, 'classic_waveform'));
+  // two ints shifted inside an if / else if: the shape that made Tint keep the signed amount
+  const shift = '    { int c = int(v_uv.x * 64.0); if (c < 20) { frag_color.r += float((int(u_time) >> c) & 1); } else if (c == 21) { frag_color.g += 1.0; } }';
+  const src = new TextDecoder().decode(files[f]).replace(/\n}\s*$/, `\n${shift}\n}\n`);
+  const { stage } = await packer.pack({ ...files, [f]: enc.encode(src) });
+  assert.match(new TextDecoder().decode(stage['shaders/waveform.wgsl.frag']), />> \w+\)/);
+});
+
+test('#include splices a file from the preset folder; an error in it maps to that file and line', async () => {
+  const f = 'shaders/composite.frag.glsl';
+  const files = readTree(path.join(presetsDir, 'luminous_particles'));
+  const lib = enc.encode('// shared\nfloat lib_gain() { return 1.0; }\n');
+  const withInclude = enc.encode(`#include "shaders/lib/gain.glsl"\n${new TextDecoder().decode(files[f])}`);
+  const { stage } = await packer.pack({ ...files, [f]: withInclude, 'shaders/lib/gain.glsl': lib });
+  assert.deepEqual(stage['src/shaders/lib/gain.glsl'], lib);
+
+  const broken = enc.encode('// shared\nfloat lib_gain() { return undefined_thing; }\n');
+  const e = await errorOf('luminous_particles', { [f]: withInclude, 'shaders/lib/gain.glsl': broken });
+  const d = e.diagnostics.find(x => x.severity === 'error');
+  assert.equal(`${d.file}:${d.line}`, 'shaders/lib/gain.glsl:2');
+
+  const missing = await errorOf('luminous_particles', { [f]: enc.encode(`\n#include "gain.glsl"\n`) });
+  assert.equal(`${missing.diagnostics[0].file}:${missing.diagnostics[0].line}`, `${f}:2`);
+});
