@@ -36,7 +36,8 @@ void main() {
     int layer = int(a_inst_1.w);
     float key = fract(a_inst_1.w);
     float beat = u_beat_impulse;
-    float drop = smoothstep(0.30, 0.55, u_energy);
+    // Levels arrive over their own peak (~1.0 on kicks): their coefficients keep the raw range this look was tuned on
+    float drop = smoothstep(0.90, 1.0, u_energy);
 
     // Camera: slow orbit, elevation swinging round three-quarter view, a punch-in on each kick
     float az = u_time * 0.09;
@@ -72,15 +73,15 @@ void main() {
     float I;
     if (layer == 0) {
         col = palette(hk + 0.06 * key, mode);
-        I = 0.085 * a_inst_0.w * (0.35 + 1.4 * u_bass + 1.2 * beat);
+        I = 0.085 * a_inst_0.w * (0.35 + 0.43 * u_bass + 1.2 * beat);
         col = mix(col, vec3(1.0), 0.25 * beat * key);
     } else if (layer == 1) {
         col = palette(hk + 0.30 + 0.25 * key, mode);
-        I = 0.030 * a_inst_0.w * (0.6 + 0.8 * u_energy);
+        I = 0.030 * a_inst_0.w * (0.6 + 0.22 * u_energy);
         I *= 0.3 + 0.7 * smoothstep(0.25, 0.42, length(sh) / S);        // keep the core dark
     } else if (layer == 2) {
         col = palette(hk + 0.62 + 0.35 * key, mode);
-        I = 0.05 * a_inst_0.w * (0.5 + 0.7 * u_energy + 0.6 * beat);
+        I = 0.05 * a_inst_0.w * (0.5 + 0.19 * u_energy + 0.6 * beat);
     } else {
         float life = clamp(a_inst_0.w / 0.35, 0.0, 1.0);
         float sp = length(vel);

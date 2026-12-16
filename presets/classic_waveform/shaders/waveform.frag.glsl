@@ -65,8 +65,9 @@ void main() {
     float num_bars = clamp(floor(stvis_param(5) + 0.5), 32.0, 120.0);
 
     float kick = stvis_mod(0) * playing;
-    float energy = stvis_mod(1) * playing;
-    float bass = stvis_mod(2) * playing;
+    // Levels arrive over their own peak (~1.0 on kicks): scaled back to the raw range this look was tuned on
+    float energy = stvis_mod(1) * 0.27 * playing;
+    float bass = stvis_mod(2) * 0.31 * playing;
     float phase = stvis_mod(3);
 
     // 1. Deep midnight navy-black (#03020d) + subtle soft deep-indigo radial ambient glow (#14194a)

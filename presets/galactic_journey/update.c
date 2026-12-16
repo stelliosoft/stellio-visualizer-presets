@@ -94,8 +94,9 @@ void stvis_update(uint32_t ctx_ptr) {
     float tc_age = ctx->event_times[1];
     float tc_pulse = (tc_age >= 0.0f && tc_age < 1.2f) ? (1.0f - tc_age / 1.2f) * 0.55f : 0.0f;
 
-    float bass = ctx->bass * playing;
-    float energy = (ctx->energy * 0.65f + ctx->lookahead_energy * 0.35f) * playing;
+    /* Levels arrive over their own peak (~1.0 on kicks): scaled back to the raw range this look was tuned on */
+    float bass = ctx->bass * 0.31f * playing;
+    float energy = (ctx->energy * 0.65f + ctx->lookahead_energy * 0.35f) * 0.27f * playing;
     float beat = ctx->beat_impulse * playing;
 
     float target = bass * 0.72f + beat * 0.90f + tc_pulse * 0.6f;

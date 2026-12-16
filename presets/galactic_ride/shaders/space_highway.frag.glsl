@@ -48,7 +48,8 @@ void main() {
     float t = u_time;
     float road_z = stvis_mod(0);
     float act = stvis_mod(9);
-    float energy = u_energy * clamp(u_is_playing, 0.0, 1.0);
+    // Levels arrive over their own peak (~1.0 on kicks): scaled back to the raw range this look was tuned on
+    float energy = 0.27 * u_energy * clamp(u_is_playing, 0.0, 1.0);
     float beat = u_beat_impulse * clamp(u_is_playing, 0.0, 1.0);
     vec3 neb_amb = vec3(stvis_mod(6), stvis_mod(7), stvis_mod(8));
 

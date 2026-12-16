@@ -29,7 +29,8 @@ void main() {
     }
 
     float playing = clamp(u_is_playing, 0.0, 1.0);
-    float energy = u_energy * playing;
+    // Levels arrive over their own peak (~1.0 on kicks): scaled back to the raw range this look was tuned on
+    float energy = 0.27 * u_energy * playing;
     float beat = u_beat_impulse * playing;
     float eye_pulse = stvis_mod(6);
 

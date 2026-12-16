@@ -16,7 +16,7 @@
     "kick_env": { "source": "beat", "attack": 0.015, "release": 0.24 },
     "energy_smooth": { "smooth": "energy", "tau": 0.14 },
     "bass_smooth": { "smooth": "bass", "tau": 0.10 },
-    "drift": { "integrate": "energy", "speed": 0.45, "base": 0.12 }
+    "drift": { "integrate": "energy", "speed": 0.12, "base": 0.12 }
   },
   "targets": {
     "scene": { "format": "rgba16f", "scale": 1.0 },

@@ -119,14 +119,14 @@ void main() {
 
     float bed_reach = has_lyrics
         ? (firebed_h * (0.76 + 0.36 * fire_intensity) + spec_smooth * 0.11 * fire_intensity)
-        : (0.48 + 0.28 * fire_surge + spec_smooth * 0.26 + u_bass * 0.14) * clamp(0.62 + 0.38 * fire_intensity, 0.45, 1.35);
+        : (0.48 + 0.28 * fire_surge + spec_smooth * 0.26 + u_bass * 0.043) * clamp(0.62 + 0.38 * fire_intensity, 0.45, 1.35);
 
     float y_norm = v_uv.y / max(bed_reach, 0.14);
     float bed_density = (1.0 - y_norm) * 1.08 + (fire_field - 0.42) * (0.95 + 0.35 * fire_surge);
     float bed_mask = smoothstep(0.04, 0.82, bed_density) * (1.0 - smoothstep(0.02, 1.28, y_norm));
 
     // Keep rich fiery gradient (deep red tips -> bright orange body -> golden-white base cores)
-    float base_glow = exp(-v_uv.y * (has_lyrics ? 13.0 : 7.0)) * (0.32 + 0.35 * u_bass + 0.25 * fire_detail);
+    float base_glow = exp(-v_uv.y * (has_lyrics ? 13.0 : 7.0)) * (0.32 + 0.11 * u_bass + 0.25 * fire_detail);
     float bed_heat = (bed_mask * (0.58 + 0.55 * fire_field + 0.22 * spec_smooth) + base_glow) * (0.65 + 0.35 * fire_intensity);
     vec3 col = bg + flame_color(bed_heat, flame_mode) * (has_lyrics ? 0.95 : 1.18);
 
@@ -147,7 +147,7 @@ void main() {
 
         // Continuous smooth 12-tap vertical advection with per-column tongue height variation (zero flat ceiling, zero grain!)
         float ign = fract(52.9829189 * fract(dot((floor(v_uv * u_resolution) + 0.5), vec2(0.06711056, 0.00583715))));
-        float base_reach = (0.45 + 0.55 * u_bass + 0.40 * u_energy + 0.32 * u_beat_impulse) * fire_intensity;
+        float base_reach = (0.45 + 0.17 * u_bass + 0.11 * u_energy + 0.32 * u_beat_impulse) * fire_intensity;
         float local_reach = base_reach * (0.48 + 1.05 * tongue_field);
         float flame_accum = 0.0;
         float core_flame = 0.0;
@@ -183,7 +183,7 @@ void main() {
         // Rising turbulent flames anchored to every letter
         float lyric_heat = (flame_accum * 1.45 + core_flame * 0.72 + aura * 0.30) * (0.72 + 0.38 * fire_intensity);
         vec3 lyric_flames = flame_color(lyric_heat * (0.78 + 0.48 * tongue_field), flame_mode);
-        col += lyric_flames * (1.05 + 0.35 * u_energy);
+        col += lyric_flames * (1.05 + 0.095 * u_energy);
 
         // Warm incandescent progress sweep across the lyric line
         float prog = clamp(u_lyric_progress, 0.0, 1.0);

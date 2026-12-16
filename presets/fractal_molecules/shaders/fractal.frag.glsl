@@ -178,7 +178,8 @@ void main() {
     vec3 off0    = vec3(1.18, 0.84, 0.56) * (1.55 - 1.0);
     vec3 off1    = vec3(1.18, 0.84, 0.56) * (fold_scale - 1.0);
 
-    float energy = u_energy * clamp(u_is_playing, 0.0, 1.0);
+    // Levels arrive over their own peak (~1.0 on kicks): scaled back to the raw range this look was tuned on
+    float energy = 0.27 * u_energy * clamp(u_is_playing, 0.0, 1.0);
     float beat   = u_beat_impulse * clamp(u_is_playing, 0.0, 1.0);
 
     vec2 cxy = cam_path(zoom_z);

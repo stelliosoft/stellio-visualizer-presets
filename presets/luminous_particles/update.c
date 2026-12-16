@@ -168,6 +168,10 @@ void stvis_init(uint32_t seed, uint32_t ctx_ptr) {
     g_sim_time = 0.0f;
 }
 
+/* bands[] arrive over their own peak: each scaled back to the raw range this look was tuned on (bass bands were louder) */
+static const float BAND_SCALE[16] = {0.35f, 0.37f, 0.39f, 0.36f, 0.31f, 0.25f, 0.19f, 0.15f,
+                                     0.12f, 0.10f, 0.10f, 0.10f, 0.10f, 0.10f, 0.10f, 0.10f};
+
 void stvis_update(uint32_t ctx_ptr) {
     StvisWasmContext *ctx = (StvisWasmContext *)(uintptr_t)ctx_ptr;
     float dt = clampf(ctx->dt, 0.001f, 0.05f);
@@ -183,10 +187,11 @@ void stvis_update(uint32_t ctx_ptr) {
     g_sim_time += dt * play_scale;
     float t = g_sim_time;
 
-    float bass = ctx->bass * playing;
-    float mid = (ctx->low_mid * 0.55f + ctx->high_mid * 0.45f) * playing;
-    float treble = ctx->treble * playing;
-    float energy = ctx->energy * playing;
+    /* Levels arrive over their own peak (~1.0 on kicks): scaled back to the raw range this look was tuned on */
+    float bass = ctx->bass * 0.31f * playing;
+    float mid = (ctx->low_mid * 0.19f * 0.55f + ctx->high_mid * 0.086f * 0.45f) * playing;
+    float treble = ctx->treble * 0.078f * playing;
+    float energy = ctx->energy * 0.27f * playing;
     float beat = ctx->beat_impulse * playing;
 
     /* Spring physics for snappy, musical bass breathing */
@@ -250,7 +255,7 @@ void stvis_update(uint32_t ctx_ptr) {
     for (uint32_t i = 0; i < MAX_PARTICLES && out_n < budget; i += stride) {
         const ParticleSeed *s = &g_seeds[i];
         int bidx = (int)s->band_idx & 15;
-        float band = ctx->bands[bidx] * playing;
+        float band = ctx->bands[bidx] * BAND_SCALE[bidx] * playing;
 
         float px, py, pz;
         float limb = 0.5f;

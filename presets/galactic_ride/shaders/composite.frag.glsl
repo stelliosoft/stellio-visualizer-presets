@@ -123,10 +123,11 @@ vec3 render_dash_screen(vec2 cuv, float bass, float mid, float treble, float ene
 
 void main() {
     float playing = clamp(u_is_playing, 0.0, 1.0);
-    float bass = u_bass * playing;
-    float mid = (u_low_mid * 0.55 + u_high_mid * 0.45) * playing;
-    float treble = u_treble * playing;
-    float energy = u_energy * playing;
+    // Levels arrive over their own peak (~1.0 on kicks): scaled back to the raw range this look was tuned on
+    float bass = 0.31 * u_bass * playing;
+    float mid = (0.19 * u_low_mid * 0.55 + 0.086 * u_high_mid * 0.45) * playing;
+    float treble = 0.078 * u_treble * playing;
+    float energy = 0.27 * u_energy * playing;
     float beat = u_beat_impulse * playing;
 
     float shake_x = stvis_mod(2);

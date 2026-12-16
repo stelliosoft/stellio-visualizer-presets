@@ -142,6 +142,10 @@ void stvis_init(uint32_t seed, uint32_t ctx_ptr) {
     g_bass_vel = 0.0f;
 }
 
+/* bands[] arrive over their own peak: each scaled back to the raw range this look was tuned on (bass bands were louder) */
+static const float BAND_SCALE[16] = {0.35f, 0.37f, 0.39f, 0.36f, 0.31f, 0.25f, 0.19f, 0.15f,
+                                     0.12f, 0.10f, 0.10f, 0.10f, 0.10f, 0.10f, 0.10f, 0.10f};
+
 void stvis_update(uint32_t ctx_ptr) {
     StvisWasmContext *ctx = (StvisWasmContext *)(uintptr_t)ctx_ptr;
     float dt = clampf(ctx->dt, 0.001f, 0.05f);
@@ -154,10 +158,11 @@ void stvis_update(uint32_t ctx_ptr) {
     int palette_mode = (int)(ctx->params[1] + 0.5f);
     float density_param = clampf(ctx->params[2], 100.0f, (float)MAX_EMBERS);
 
-    float bass = ctx->bass * playing;
-    float mid = (ctx->low_mid * 0.55f + ctx->high_mid * 0.45f) * playing;
-    float treble = ctx->treble * playing;
-    float energy = ctx->energy * playing;
+    /* Levels arrive over their own peak (~1.0 on kicks): scaled back to the raw range this look was tuned on */
+    float bass = ctx->bass * 0.31f * playing;
+    float mid = (ctx->low_mid * 0.19f * 0.55f + ctx->high_mid * 0.086f * 0.45f) * playing;
+    float treble = ctx->treble * 0.078f * playing;
+    float energy = ctx->energy * 0.27f * playing;
     float beat = ctx->beat_impulse * playing;
 
     /* Snappy bass spring for organic flame surges */
@@ -190,7 +195,7 @@ void stvis_update(uint32_t ctx_ptr) {
 
     for (uint32_t i = 0u; i < active_n; i++) {
         Ember *e = &g_embers[i];
-        float band = ctx->bands[e->band_idx] * playing;
+        float band = ctx->bands[e->band_idx] * BAND_SCALE[e->band_idx] * playing;
 
         /* Buoyant rise + swirling curl drift */
         float curl_x = fast_sinf(e->y * 4.6f + ft * 2.1f + e->phase) * 0.28f

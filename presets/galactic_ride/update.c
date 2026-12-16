@@ -113,9 +113,10 @@ void stvis_update(uint32_t ctx_ptr) {
     g_sim_time += dt * play_scale;
     float t = g_sim_time;
 
-    float bass = ctx->bass * playing;
-    float treble = ctx->treble * playing;
-    float energy = ctx->energy * playing;
+    /* Levels arrive over their own peak (~1.0 on kicks): scaled back to the raw range this look was tuned on */
+    float bass = ctx->bass * 0.31f * playing;
+    float treble = ctx->treble * 0.078f * playing;
+    float energy = ctx->energy * 0.27f * playing;
     float beat = ctx->beat_impulse * playing;
 
     float target_speed = (0.35f + 0.65f * playing) * (1.0f + energy * 0.85f + beat * 0.25f);
