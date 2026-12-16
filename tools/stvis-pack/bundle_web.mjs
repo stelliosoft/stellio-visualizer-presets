@@ -21,7 +21,6 @@ if (!args.find(a => !a.startsWith('--'))) { console.error('usage: bundle_web.mjs
 const require = createRequire(import.meta.url);
 const clangPkg = path.dirname(path.dirname(require.resolve('@yowasp/clang')));
 const clangVersion = JSON.parse(fs.readFileSync(path.join(clangPkg, 'package.json'), 'utf8')).version;
-const clangDir = `clang-${clangVersion}`;
 const cacheDir = path.join(os.homedir(), '.cache', 'stellio-stvis', 'br');
 
 // What `-nostdlib --target=wasm32` can include: clang's own headers (no libc, no libc++); the full tar is 29.6 MB.
@@ -33,6 +32,8 @@ const HEADERS = ['__clang_spirv_builtins.h', '__float_float.h', '__float_header_
   'hlsl.h', 'inttypes.h', 'iso646.h', 'limits.h', 'mm_malloc.h', 'ptrauth.h', 'sifive_vector.h', 'stdalign.h', 'stdarg.h',
   'stdatomic.h', 'stdbool.h', 'stdckdint.h', 'stdcountof.h', 'stddef.h', 'stddefer.h', 'stdint.h', 'stdnoreturn.h',
   'tgmath.h', 'unwind.h', 'vadefs.h', 'varargs.h', 'wasm_simd128.h', 'yvals_core.h'].map(h => `include/${h}`);
+// clang-<version>-<hash>/ is cached for a year: the hash covers the trimmed header list as well as the package
+const clangDir = `clang-${clangVersion}-${crypto.createHash('sha256').update(`${clangVersion}\n${HEADERS.join('\n')}`).digest('hex').slice(0, 8)}`;
 
 function untar(buf) {
   const files = {};

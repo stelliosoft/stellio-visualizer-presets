@@ -35,7 +35,7 @@ const text = v => (typeof v === 'string' ? v : dec.decode(v));
 
 export function isSourcePath(path) {
   const parts = path.split('/');
-  if (parts.some(p => p === '' || p.startsWith('.') || p === '..')) return false;
+  if (parts.some(p => p === '' || p.startsWith('.') || p === '__proto__')) return false;
   const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
   return path.includes('.') && SOURCE_EXTENSIONS.includes(ext);
 }
@@ -106,8 +106,8 @@ export function validateManifest(m, files) {
   if (m.wasm !== undefined && m.wasm !== null) {
     if (typeof m.wasm !== 'object' || Array.isArray(m.wasm)) fail(S, "'wasm' must be an object");
     const wpath = m.wasm.path ?? 'update.wasm';
-    if (typeof wpath !== 'string' || !wpath || wpath.startsWith('/') || wpath.includes('..') || wpath.includes('\\')) {
-      fail(S, `Unsafe wasm path '${wpath}'`);
+    if (typeof wpath !== 'string' || !/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*\.wasm$/.test(wpath) || /^(src|shaders|assets)\//.test(wpath)) {
+      fail(S, `Invalid wasm path '${wpath}': a .wasm file outside src/, shaders/ and assets/`);
     }
   }
   const assets = m.assets ?? [];
@@ -219,11 +219,11 @@ function normalizeMslSlots(code, slots) {
 
 /** A nested {dir: {file: bytes}} tree of [paths] for the clang virtual file system. */
 function tree(files, paths) {
-  const root = {};
+  const root = Object.create(null);
   for (const p of paths) {
     const parts = p.split('/');
     let dir = root;
-    for (const d of parts.slice(0, -1)) dir = dir[d] ??= {};
+    for (const d of parts.slice(0, -1)) dir = dir[d] ??= Object.create(null);
     dir[parts[parts.length - 1]] = bytes(files[p]);
   }
   return root;
@@ -355,7 +355,15 @@ export function createPacker(deps) {
    */
   async function pack(files, { extra = {} } = {}) {
     const timings = {};
-    const manifest = validateManifest(parseManifest(files['manifest.json']), files);
+    const parsed = parseManifest(files['manifest.json']);
+    let manifest;
+    try {
+      manifest = validateManifest(parsed, files);
+    } catch (e) {
+      // a pasted manifest of the wrong shape (passes: [1], assets: {}) fails as a schema error, not a crash
+      if (e instanceof TypeError) fail('E_MANIFEST_SCHEMA', `manifest.json has a field of the wrong type: ${e.message}`);
+      throw e;
+    }
     const stage = { 'manifest.json': bytes(files['manifest.json']) };
     for (const a of manifest.assets ?? []) stage[a.path] = bytes(files[a.path]);
     const warnings = [];
@@ -416,7 +424,7 @@ export function createPacker(deps) {
     const zip = zipStage(stage);
     timings.zipMs = performance.now() - t0;
     if (zip.length > SHARE_MAX_BYTES) {
-      warnings.push({ file: '', line: 0, col: 0, severity: 'warning', code: 'E_BUDGET_VRAM',
+      warnings.push({ file: '', line: 0, col: 0, severity: 'warning', code: 'W_PACK_SIZE',
         message: `${(zip.length / 1048576).toFixed(1)} MB: over the 2 MB a shared pack allows per preset (smaller assets?)` });
     }
     return { zip, stage, manifest, warnings, timings };

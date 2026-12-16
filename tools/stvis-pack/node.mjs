@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPacker } from './packer.mjs';
+import { createPacker, isSourcePath } from './packer.mjs';
 import SokolShdc from './sokol-shdc/sokol-shdc.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -35,9 +35,13 @@ export function readTree(dir) {
   const files = {};
   for (const rel of fs.readdirSync(dir, { recursive: true })) {
     const p = rel.split(path.sep).join('/');
-    if (p.split('/').some(s => s.startsWith('.')) || p.endsWith('.stvis') || p.startsWith('node_modules/')) continue;
+    if (p.split('/').includes('node_modules') || !(isSourcePath(p) || (p.endsWith('.wasm') && isSourcePath(`${p}.c`)))) continue;
     const abs = path.join(dir, rel);
-    if (fs.statSync(abs).isFile()) files[p] = new Uint8Array(fs.readFileSync(abs));
+    try {
+      if (fs.statSync(abs).isFile()) files[p] = new Uint8Array(fs.readFileSync(abs));
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e; // an editor's temp file, gone between the listing and the read
+    }
   }
   return files;
 }

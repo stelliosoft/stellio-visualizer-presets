@@ -100,6 +100,9 @@ async function build(o) {
 async function watch(o, srcDir, packer, outOf) {
   const statusDir = path.join(srcDir, '.stvis');
   let generation = 0, timer = null, running = false, again = false, changedAt = performance.now();
+  try { // a restart counts on, so an agent waiting for a higher generation sees the next build
+    generation = JSON.parse(fs.readFileSync(path.join(statusDir, 'status.json'), 'utf8')).generation || 0;
+  } catch { /* no status yet */ }
   const writeStatus = status => {
     fs.mkdirSync(statusDir, { recursive: true });
     const tmp = path.join(statusDir, `status.json.${process.pid}.tmp`);
@@ -109,10 +112,11 @@ async function watch(o, srcDir, packer, outOf) {
   const once = async () => {
     if (running) { again = true; return; }
     running = true;
-    const files = readTree(srcDir);
-    const status = { schema: 1, generation: ++generation, by: 'stvis-pack', sourceHash: await sourceHash(files),
+    const status = { schema: 1, generation: ++generation, by: 'stvis-pack', sourceHash: null,
       builtAt: new Date().toISOString(), state: 'ok', diagnostics: [], output: null, bytes: 0, runtime: null, frame: null };
     try {
+      const files = readTree(srcDir);
+      status.sourceHash = await sourceHash(files);
       const r = await packer.pack(files);
       const out = outOf(r.manifest);
       fs.writeFileSync(out, r.zip);
@@ -120,11 +124,12 @@ async function watch(o, srcDir, packer, outOf) {
       for (const d of r.warnings) console.log(formatDiagnostic(d));
       console.log(`ok ${out} (${r.zip.length} B) ${Math.round(performance.now() - changedAt)} ms after save`);
     } catch (e) {
-      if (!(e instanceof PackError)) throw e;
-      Object.assign(status, { state: 'compile_error', diagnostics: e.diagnostics });
-      printFailure(e, ` ${Math.round(performance.now() - changedAt)} ms after save`);
+      const err = e instanceof PackError ? e
+        : new PackError('E_INTERNAL', String(e?.message ?? e), [{ file: '', line: 0, col: 0, severity: 'error', code: 'E_INTERNAL', message: String(e?.message ?? e) }]);
+      Object.assign(status, { state: 'compile_error', diagnostics: err.diagnostics });
+      printFailure(err, ` ${Math.round(performance.now() - changedAt)} ms after save`);
     }
-    writeStatus(status);
+    try { writeStatus(status); } catch (e) { console.error(`stvis-pack: status.json not written: ${e.message}`); }
     running = false;
     if (again) { again = false; await once(); }
   };

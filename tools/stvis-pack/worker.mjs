@@ -16,6 +16,7 @@ function getPacker() {
     return createPacker({ shdcFactory: SokolShdc, shdcModule, loadClang: async () => (await import('./clang.mjs')).runClang,
       prelude: { common, vert, frag, comp }, abiHeader });
   })();
+  packer.catch(() => { packer = null; }); // a failed download is retried by the next pack
   return packer;
 }
 

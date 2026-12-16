@@ -80,3 +80,9 @@ test('invalid manifest JSON points at its line', async () => {
   assert.equal(e.code, 'E_MANIFEST_SCHEMA');
   assert.equal(e.diagnostics[0].line, 4);
 });
+
+test('a manifest field of the wrong type is a schema error, not a crash', async () => {
+  const m = JSON.parse(fs.readFileSync(path.join(presetsDir, 'classic_waveform', 'manifest.json'), 'utf8'));
+  const e = await errorOf('classic_waveform', { 'manifest.json': JSON.stringify({ ...m, passes: [1] }) });
+  assert.equal(e.code, 'E_MANIFEST_SCHEMA');
+});
