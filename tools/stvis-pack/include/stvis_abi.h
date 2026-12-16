@@ -19,6 +19,10 @@ extern "C" {
 #define STVIS_MAX_INSTANCES     65536u
 #define STVIS_MAX_VERTICES      65536u
 #define STVIS_MAX_INDICES       196608u
+#define STVIS_MAX_BUFFERS       8u
+#define STVIS_MAX_PASS_BUFFERS  4u
+#define STVIS_MAX_GPU_ITEMS     1048576u /* compute threads, GPU instances, buffer elements */
+#define STVIS_COMPUTE_GROUP     64u      /* local_size_x of every compute shader */
 
 #define STVIS_WASM_MEM_DEFAULT_KB  4096u
 #define STVIS_WASM_MEM_MAX_KB      16384u
@@ -70,7 +74,7 @@ typedef struct StvisWasmContext {
     uint32_t budget_instances; /* 320: active tier cap <= manifest max_instances */
     uint32_t budget_vertices;  /* 324: active tier cap <= manifest max_vertices */
     uint32_t budget_indices;   /* 328: active tier cap <= manifest max_indices */
-    uint32_t quality_tier;     /* 332: 0=High, 1=Balanced, 2=Low-End */
+    uint32_t quality_tier;     /* 332: 0=High, 1=Balanced, 2=Low-End, 3=Minimal */
 
     /* --- WASM -> Host (offset 336..423) --- */
     float uniforms[16];        /* 336..399: mapped directly to shader u_mod[0..3] */
@@ -112,7 +116,7 @@ typedef struct StvisFrameBlock {
     float u_loop_mode;            /* 60..63 */
     float u_shuffle;              /* 64..67 */
     float u_transition;           /* 68..71 */
-    float _pad0;                  /* 72..75 */
+    float u_count;                /* 72..75: compute threads or GPU instances of this pass (0 otherwise) */
     float _pad1;                  /* 76..79 */
     float u_event_times[4];       /* 80..95 */
     float u_bpm;                  /* 96..99 */

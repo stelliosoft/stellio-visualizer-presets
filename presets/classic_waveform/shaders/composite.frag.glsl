@@ -15,7 +15,7 @@ void main() {
     vec3 hdr = scene + bloom * bloom_strength;
     vec3 ldr = aces_tonemap(hdr);
     ldr = pow(max(ldr, vec3(0.0)), vec3(1.0 / 2.2));
-    float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    float n = fract(sin(dot((floor(v_uv * u_resolution) + 0.5), vec2(12.9898, 78.233))) * 43758.5453);
     ldr += (n - 0.5) / 255.0;
     frag_color = vec4(clamp(ldr, 0.0, 1.0), 1.0);
 }

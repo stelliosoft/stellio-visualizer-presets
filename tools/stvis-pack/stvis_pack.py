@@ -23,8 +23,7 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 MODULE_DIR = SCRIPT_DIR.parent.parent
-PRELUDE_VERT = SCRIPT_DIR / "prelude" / "stvis_prelude.vert.glsl"
-PRELUDE_FRAG = SCRIPT_DIR / "prelude" / "stvis_prelude.frag.glsl"
+PRELUDE_DIR = SCRIPT_DIR / "prelude"
 
 
 def resolve_native_include() -> Path:
@@ -47,6 +46,14 @@ WASM_CLANG = Path("/opt/homebrew/opt/emscripten/libexec/llvm/bin/clang")
 
 SOKOL_SHDC_BASE_URL = "https://raw.githubusercontent.com/floooh/sokol-tools-bin/master/bin"
 
+# Backend outputs: (sokol-shdc language, bundle extension). Render shaders: .vert/.frag; compute: .comp.
+# GLES render shaders stay GLSL ES 3.00 (run on GLES 3.0 phones); compute needs GLSL ES 3.10.
+RENDER_LANGS = [("glsl300es", "gles300"), ("metal_macos", "msl"), ("glsl430", "gl430"), ("wgsl", "wgsl")]
+COMPUTE_LANGS = [("glsl310es", "gles310"), ("metal_macos", "msl"), ("glsl430", "gl430"), ("wgsl", "wgsl")]
+SHDC_SUFFIX = {"glsl300es": "glsl", "glsl310es": "glsl", "glsl430": "glsl", "metal_macos": "metal", "wgsl": "wgsl"}
+KNOWN_REQUIRES = {"compute"}
+MAX_GPU_ITEMS = 1048576
+
 CANONICAL_TEX_SLOTS = {
     "u_audio_tex": 0,
     "u_cover_tex": 1,
@@ -60,6 +67,8 @@ CANONICAL_TEX_SLOTS = {
     "u_pass_2": 9,
     "u_pass_3": 10,
 }
+
+VS_TEX_SLOTS = {"u_vpass_0": 0, "u_vpass_1": 1, "u_vpass_2": 2, "u_vpass_3": 3, "u_vpass_smp": 0}
 
 DEFAULT_FULLSCREEN_VS = """
 out vec2 v_uv;
@@ -219,15 +228,43 @@ def validate_manifest(src_dir: Path) -> dict:
     if len(targets) > 16:
         fail("E_MANIFEST_SCHEMA", "Maximum 16 targets allowed")
 
+    requires = m.get("requires", [])
+    if not isinstance(requires, list) or any(r not in KNOWN_REQUIRES for r in requires):
+        fail("E_MANIFEST_SCHEMA", f"'requires' must list only {sorted(KNOWN_REQUIRES)}")
+
+    buffers = m.get("buffers", {})
+    if not isinstance(buffers, dict) or len(buffers) > 8:
+        fail("E_MANIFEST_SCHEMA", "'buffers' must be an object of up to 8 buffers")
+    for bname, b in buffers.items():
+        if not SLUG_RE.match(bname) or not isinstance(b, dict):
+            fail("E_MANIFEST_SCHEMA", f"Invalid buffer '{bname}'")
+        if not isinstance(b.get("count"), int) or not 1 <= b["count"] <= MAX_GPU_ITEMS or b.get("stride") not in (16, 32, 48, 64):
+            fail("E_MANIFEST_SCHEMA", f"Buffer '{bname}' needs 'count' 1..{MAX_GPU_ITEMS} and 'stride' 16, 32, 48 or 64")
+
     passes = m.get("passes", [])
     if not isinstance(passes, list) or len(passes) == 0 or len(passes) > 16:
         fail("E_MANIFEST_SCHEMA", "'passes' must contain 1..16 passes")
-    if passes[-1].get("target") != "screen":
+    if "compute" in passes[-1] or passes[-1].get("target") != "screen":
         fail("E_MANIFEST_SCHEMA", "Final pass must target 'screen'")
+    uses_compute = bool(buffers) or any("compute" in p for p in passes)
+    if uses_compute and "compute" not in requires:
+        fail("E_MANIFEST_SCHEMA", 'Compute passes and buffers need "requires": ["compute"]')
 
     # Check DAG acyclicity on non-:prev edges
     adj: dict[str, set[str]] = {t: set() for t in targets}
     for p in passes:
+        if "compute" in p:
+            if not isinstance(p["compute"], str) or not SLUG_RE.match(p["compute"]):
+                fail("E_MANIFEST_SCHEMA", f"Pass '{p.get('id')}' has invalid compute shader name")
+            if not isinstance(p.get("threads"), int) or not 1 <= p["threads"] <= MAX_GPU_ITEMS:
+                fail("E_MANIFEST_SCHEMA", f"Compute pass '{p.get('id')}' needs 'threads' 1..{MAX_GPU_ITEMS}")
+            for b in p.get("buffers", []):
+                if b not in buffers:
+                    fail("E_MANIFEST_SCHEMA", f"Pass '{p.get('id')}' binds unknown buffer '{b}'")
+            continue
+        ib = p.get("instance_buffer")
+        if ib is not None and ib not in buffers:
+            fail("E_MANIFEST_SCHEMA", f"Pass '{p.get('id')}' instance_buffer names no buffer")
         shd_name = p.get("shader", "")
         if not isinstance(shd_name, str) or not SLUG_RE.match(shd_name):
             fail("E_MANIFEST_SCHEMA", f"Pass '{p.get('id')}' has invalid shader name '{shd_name}'")
@@ -307,21 +344,21 @@ def compile_wasm(src_dir: Path, manifest: dict, out_wasm: Path) -> None:
         fail("E_WASM_ABI", f"Manifest declares wasm '{wasm_cfg.get('path')}' but neither update.c nor prebuilt wasm exists")
 
 
-def normalize_msl_slots(msl_code: str) -> str:
+def normalize_msl_slots(msl_code: str, slots: dict) -> str:
     """
     SPIRV-Cross compacts MSL [[texture(n)]] and [[sampler(n)]] sequentially starting from 0.
     Rewrite both texture2d<...> <name> [[texture(m)]] and sampler <name>_smp [[sampler(m)]]
-    to canonical slots 0..10 so stvis_core binds deterministically with zero reflection JSON.
+    to canonical slots (fragment and compute: 0..10; vertex: u_vpass_0..3 -> 0..3, u_vpass_smp -> 0) so
+    stvis_core binds deterministically with zero reflection JSON.
     """
     def repl_tex(match: re.Match) -> str:
         prefix, name = match.group(1), match.group(2)
-        slot = CANONICAL_TEX_SLOTS.get(name)
+        slot = slots.get(name)
         return f"{prefix}{name} [[texture({slot})]]" if slot is not None else match.group(0)
 
     def repl_smp(match: re.Match) -> str:
         prefix, name = match.group(1), match.group(2)
-        base = name[:-4] if name.endswith("_smp") else name
-        slot = CANONICAL_TEX_SLOTS.get(base)
+        slot = slots.get(name, slots.get(name[:-4] if name.endswith("_smp") else name))
         return f"{prefix}{name} [[sampler({slot})]]" if slot is not None else match.group(0)
 
     out = re.sub(r"(texture2d<[^>]+>\s+)(\w+)\s+\[\[texture\((\d+)\)\]\]", repl_tex, msl_code)
@@ -329,16 +366,32 @@ def normalize_msl_slots(msl_code: str) -> str:
     return out
 
 
+def stage_prelude(stage: str) -> str:
+    common = (PRELUDE_DIR / "stvis_prelude.common.glsl").read_text(encoding="utf-8")
+    text = (PRELUDE_DIR / f"stvis_prelude.{stage}.glsl").read_text(encoding="utf-8")
+    return text.replace("// @stvis_common", common)
+
+
+def run_shdc(shdc: Path, src: str, name: str, langs: list, tmp_path: Path) -> None:
+    in_glsl = tmp_path / f"{name}.glsl"
+    in_glsl.write_text(src, encoding="utf-8")
+    res = subprocess.run(
+        [str(shdc), "-i", str(in_glsl), "-o", str(tmp_path / name), "-l", ":".join(l for l, _ in langs), "-f", "bare"],
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        fail("E_SHADER_COMPILE", f"sokol-shdc failed for '{name}':\n{res.stderr}\n{res.stdout}")
+
+
 def compile_shaders(src_dir: Path, manifest: dict, out_shaders_dir: Path) -> None:
     shdc = ensure_shdc()
     out_shaders_dir.mkdir(parents=True, exist_ok=True)
-    vert_prelude = PRELUDE_VERT.read_text(encoding="utf-8")
-    frag_prelude = PRELUDE_FRAG.read_text(encoding="utf-8")
+    preludes = {stage: stage_prelude(stage) for stage in ("vert", "frag", "comp")}
 
-    shader_names = sorted({p["shader"] for p in manifest["passes"]})
     with tempfile.TemporaryDirectory(prefix="stvis_shdc_") as tmp:
         tmp_path = Path(tmp)
-        for shd in shader_names:
+        for shd in sorted({p["shader"] for p in manifest["passes"] if "compute" not in p}):
             fs_src_path = src_dir / "shaders" / f"{shd}.frag.glsl"
             if not fs_src_path.is_file():
                 # Also allow <shd>.glsl shorthand for fragment-only presets
@@ -347,54 +400,33 @@ def compile_shaders(src_dir: Path, manifest: dict, out_shaders_dir: Path) -> Non
                     fs_src_path = alt
                 else:
                     fail("E_SHADER_COMPILE", f"Missing fragment shader shaders/{shd}.frag.glsl")
-
             vs_src_path = src_dir / "shaders" / f"{shd}.vert.glsl"
             vs_body = vs_src_path.read_text(encoding="utf-8") if vs_src_path.is_file() else DEFAULT_FULLSCREEN_VS
             fs_body = fs_src_path.read_text(encoding="utf-8")
-
             combined = (
-                "@vs vs\n"
-                + vert_prelude
-                + "\n"
-                + vs_body
-                + "\n@end\n\n@fs fs\n"
-                + frag_prelude
-                + "\n"
-                + fs_body
-                + "\n@end\n\n@program prog vs fs\n"
+                f"@vs vs\n{preludes['vert']}\n{vs_body}\n@end\n\n"
+                f"@fs fs\n{preludes['frag']}\n{fs_body}\n@end\n\n@program prog vs fs\n"
             )
-            in_glsl = tmp_path / f"{shd}.glsl"
-            in_glsl.write_text(combined, encoding="utf-8")
-            out_prefix = tmp_path / shd
+            run_shdc(shdc, combined, shd, RENDER_LANGS, tmp_path)
+            for lang, ext in RENDER_LANGS:
+                suffix = SHDC_SUFFIX[lang]
+                for stage, out_stage in (("vertex", "vert"), ("fragment", "frag")):
+                    code = (tmp_path / f"{shd}_prog_{lang}_{stage}.{suffix}").read_text(encoding="utf-8")
+                    if lang == "metal_macos":
+                        code = normalize_msl_slots(code, VS_TEX_SLOTS if stage == "vertex" else CANONICAL_TEX_SLOTS)
+                    (out_shaders_dir / f"{shd}.{ext}.{out_stage}").write_text(code, encoding="utf-8")
 
-            res = subprocess.run(
-                [
-                    str(shdc),
-                    "-i",
-                    str(in_glsl),
-                    "-o",
-                    str(out_prefix),
-                    "-l",
-                    "glsl300es:metal_macos:glsl410",
-                    "-f",
-                    "bare",
-                ],
-                capture_output=True,
-                text=True,
-            )
-            if res.returncode != 0:
-                fail("E_SHADER_COMPILE", f"sokol-shdc failed for '{shd}':\n{res.stderr}\n{res.stdout}")
-
-            # Copy & normalize emitted backend shaders
-            shutil.copy2(tmp_path / f"{shd}_prog_glsl300es_vertex.glsl", out_shaders_dir / f"{shd}.gles300.vert")
-            shutil.copy2(tmp_path / f"{shd}_prog_glsl300es_fragment.glsl", out_shaders_dir / f"{shd}.gles300.frag")
-            shutil.copy2(tmp_path / f"{shd}_prog_glsl410_vertex.glsl", out_shaders_dir / f"{shd}.gl330.vert")
-            shutil.copy2(tmp_path / f"{shd}_prog_glsl410_fragment.glsl", out_shaders_dir / f"{shd}.gl330.frag")
-
-            msl_vs = (tmp_path / f"{shd}_prog_metal_macos_vertex.metal").read_text(encoding="utf-8")
-            msl_fs = (tmp_path / f"{shd}_prog_metal_macos_fragment.metal").read_text(encoding="utf-8")
-            (out_shaders_dir / f"{shd}.msl.vert").write_text(msl_vs, encoding="utf-8")
-            (out_shaders_dir / f"{shd}.msl.frag").write_text(normalize_msl_slots(msl_fs), encoding="utf-8")
+        for shd in sorted({p["compute"] for p in manifest["passes"] if "compute" in p}):
+            cs_src_path = src_dir / "shaders" / f"{shd}.comp.glsl"
+            if not cs_src_path.is_file():
+                fail("E_SHADER_COMPILE", f"Missing compute shader shaders/{shd}.comp.glsl")
+            combined = f"@cs cs\n{preludes['comp']}\n{cs_src_path.read_text(encoding='utf-8')}\n@end\n\n@program prog cs\n"
+            run_shdc(shdc, combined, shd, COMPUTE_LANGS, tmp_path)
+            for lang, ext in COMPUTE_LANGS:
+                code = (tmp_path / f"{shd}_prog_{lang}_compute.{SHDC_SUFFIX[lang]}").read_text(encoding="utf-8")
+                if lang == "metal_macos":
+                    code = normalize_msl_slots(code, CANONICAL_TEX_SLOTS)
+                (out_shaders_dir / f"{shd}.{ext}.comp").write_text(code, encoding="utf-8")
 
 
 def write_deterministic_zip(stage_dir: Path, out_zip: Path) -> None:

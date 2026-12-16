@@ -1,0 +1,92 @@
+layout(location=0) in vec2 a_quad_pos;
+layout(location=1) in vec4 a_inst_0;   // particles[i].pos: xyz, brightness (sparks: life)
+layout(location=2) in vec4 a_inst_1;   // particles[i].vel: xyz, layer + colour key
+
+out vec2 v_uv;     // x along the streak (-1 tail .. 1 head), y across
+out vec4 v_color;
+
+vec3 hsv(float h, float s, float v) {
+    vec3 k = clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+    return v * mix(vec3(1.0), k, s);
+}
+
+// k walks each palette's loop; Neon: green -> cyan -> blue -> violet -> magenta and back
+vec3 palette(float k, int mode) {
+    float w = 0.5 - 0.5 * cos(6.2831853 * k);
+    if (mode == 1) return hsv(0.97 + 0.15 * w, 0.95 - 0.2 * w * w, 1.0);   // Ember: crimson -> orange -> gold
+    if (mode == 2) return hsv(0.48 + 0.18 * w, 0.95 - 0.45 * w * w, 1.0);  // Ice: teal -> azure -> pale blue
+    if (mode == 3) {                                                       // Cover, pushed to full saturation
+        vec3 c = mix(u_palette_primary.rgb, u_palette_accent.rgb, w) + 1e-3;
+        c /= max(max(c.r, c.g), c.b);
+        return clamp(mix(vec3(dot(c, vec3(0.333))), c, 1.6), 0.0, 1.0);
+    }
+    return hsv(0.30 + 0.58 * w, 1.0, 1.0);
+}
+
+vec3 cam(vec3 p, float az, float el) {
+    float ca = cos(az), sa = sin(az);
+    p = vec3(ca * p.x + sa * p.z, p.y, -sa * p.x + ca * p.z);
+    float ce = cos(el), se = sin(el);
+    return vec3(p.x, ce * p.y - se * p.z, se * p.y + ce * p.z);    // ring normal (y) tilts towards the camera
+}
+
+void main() {
+    vec3 p = a_inst_0.xyz;
+    vec3 vel = a_inst_1.xyz;
+    int layer = int(a_inst_1.w);
+    float key = fract(a_inst_1.w);
+    float beat = u_beat_impulse;
+    float drop = smoothstep(0.30, 0.55, u_energy);
+
+    // Camera: slow orbit, elevation swinging round three-quarter view, a punch-in on each kick
+    float az = u_time * 0.09;
+    float el = 1.08 + 0.22 * sin(u_time * 0.13);
+    float D = 3.2;
+    float S = 0.64 * (1.0 + 0.05 * beat + 0.04 * drop);
+    float tau = layer == 3 ? 0.07 : 0.045;                            // streak = distance moved in tau s
+    vec3 ch = cam(p, az, el);
+    vec3 ct = cam(p - vel * tau, az, el);
+    float dh = max(D - ch.z, 0.4);
+    float dtl = max(D - ct.z, 0.4);
+    vec2 sh = ch.xy * (D / dh) * S;                                   // short-side units: 1 = half the short side
+    vec2 st = ct.xy * (D / dtl) * S;
+
+    vec2 sv = sh - st;
+    float len = length(sv);
+    vec2 dir = len > 1e-5 ? sv / len : vec2(1.0, 0.0);
+    len = min(len, 0.22);
+    float w = 0.0042 * (D / dh);
+    vec2 c = sh - dir * len * 0.5;
+    vec2 q = c + dir * a_quad_pos.x * (len * 0.5 + w) + vec2(-dir.y, dir.x) * a_quad_pos.y * w;
+
+    vec2 fit = u_resolution.x < u_resolution.y ? vec2(1.0, u_resolution.x / u_resolution.y)
+                                               : vec2(u_resolution.y / u_resolution.x, 1.0);
+    gl_Position = vec4(q * fit, 0.0, 1.0);
+
+    // Colour: the ring's hue swings magenta (calm) -> cyan/green (drop); the shell and galaxy sit off it
+    int mode = int(stvis_param(1) + 0.5);
+    float hk = 0.50 - 0.36 * drop + 0.04 * sin(u_time * 0.21);
+    float spread = 1.0 / (1.0 + len / (w * 5.0));                     // long streaks spread their light
+    float depth_fade = smoothstep(0.5, 1.2, dh) * clamp(1.9 - 0.3 * dh, 0.4, 1.4);   // near = brighter
+    vec3 col;
+    float I;
+    if (layer == 0) {
+        col = palette(hk + 0.06 * key, mode);
+        I = 0.085 * a_inst_0.w * (0.35 + 1.4 * u_bass + 1.2 * beat);
+        col = mix(col, vec3(1.0), 0.25 * beat * key);
+    } else if (layer == 1) {
+        col = palette(hk + 0.30 + 0.25 * key, mode);
+        I = 0.030 * a_inst_0.w * (0.6 + 0.8 * u_energy);
+        I *= 0.3 + 0.7 * smoothstep(0.25, 0.42, length(sh) / S);        // keep the core dark
+    } else if (layer == 2) {
+        col = palette(hk + 0.62 + 0.35 * key, mode);
+        I = 0.05 * a_inst_0.w * (0.5 + 0.7 * u_energy + 0.6 * beat);
+    } else {
+        float life = clamp(a_inst_0.w / 0.35, 0.0, 1.0);
+        float sp = length(vel);
+        col = mix(palette(hk + 0.12 + 0.3 * key, mode), vec3(1.0), clamp(sp * 0.15 - 0.1, 0.0, 0.3));
+        I = 0.09 * life * clamp(sp * 0.6, 0.05, 2.0);
+    }
+    v_color = vec4(col * I * spread * depth_fade, 1.0);
+    v_uv = a_quad_pos;
+}

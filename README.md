@@ -1,6 +1,8 @@
 # Stellio Visualizer Presets (`stvis/1`)
 
-Official source repository for Stellio's built-in `.stvis` music visualizer presets. Each folder under [`presets/`](presets/) is a standalone `stvis/1` preset source tree (`manifest.json`, GLSL 450 shaders, optional `update.c` WASM module, and optional texture assets) that also serves as a worked example of the `stvis/1` engine.
+Official source repository for Stellio's 9 built-in `.stvis` music visualizer presets. Each folder under [`presets/`](presets/) is a standalone `stvis/1` preset source tree (`manifest.json`, GLSL 450 shaders, optional `update.c` WASM module, and optional texture assets) that also serves as a worked example of the `stvis/1` engine.
+
+One `.stvis` runs unchanged on Android (OpenGL ES 3; compute needs 3.1+), iOS and macOS (Metal), and the Browser Studio (WebGPU, Chrome only). A preset with `"requires": ["compute"]` fails with `E_GPU_UNSUPPORTED` on a GPU without compute; there is no fallback.
 
 ## Official Presets
 
@@ -14,22 +16,24 @@ Official source repository for Stellio's built-in `.stvis` music visualizer pres
 | [`galactic_journey`](presets/galactic_journey) | Galactic Journey | Multi-pass warp tunnel, 1,600 WASM-driven `instanced_quad` stars, and an additive audio-reactive HUD (`lookahead:0.15s`, spectrum + waveform) |
 | [`cover_shatter`](presets/cover_shatter) | Cover Art Shatter | Dynamic 1,000-shard 3D `mesh` (`depth: true`, `depth_test: true`, 3,036 vertices in `update.c`) textured with playing track `cover` art, plus 512 additive `instanced_quad` sparks |
 | [`fire_lyrics`](presets/fire_lyrics) | Ember Lyrics | Synced `lyrics` texture (`u_lyrics_tex`, `u_has_lyrics`, `u_lyric_progress`) with turbulent FBM flames rising directly off the letters, volumetric fire curtain fallback, 1,200 WASM-driven `instanced_quad` ember sparks, and live `params` (`fire_intensity`, `flame_palette`, `ember_density`) |
+| [`pulse_nebula`](presets/pulse_nebula) | Pulse Nebula | Compute demo: 262,144 particles simulated in a compute pass (`requires: ["compute"]`, `buffers`, `threads`) and drawn by GPU instancing (`instance_buffer`), `scene:prev` trails, optional bloom |
 
 ## Preset Layout
 
 ```text
 presets/<id>/
-├── manifest.json          # stvis/1 manifest (inputs, params, modulators/wasm, targets, passes)
-├── update.c               # Optional: pure C99 (-nostdlib) compiled to wasm32
+├── manifest.json            # stvis/1 manifest (inputs, requires, params, modulators/wasm, buffers, targets, passes)
+├── update.c                 # Optional: pure C99 (-nostdlib) compiled to wasm32
 ├── shaders/
-│   ├── <pass>.frag.glsl   # GLSL 450 fragment shader body (no #version)
-│   └── <pass>.vert.glsl   # Optional vertex shader (for instanced_quad / mesh passes)
-└── assets/                # Optional PNG/JPEG/WebP textures (slots 0..3)
+│   ├── <shader>.frag.glsl   # GLSL 450 fragment shader body (no #version)
+│   ├── <shader>.vert.glsl   # Optional vertex shader (for instanced_quad / mesh passes)
+│   └── <shader>.comp.glsl   # Compute shader (for compute passes; workgroup 64)
+└── assets/                  # Optional PNG/JPEG/WebP textures (slots 0..3)
 ```
 
 ## Packing & Previewing
 
-This repository bundles the standalone `stvis-pack` packager (`tools/stvis-pack/stvis_pack.py`), shader preludes, and `stvis_abi.h`. On first run, `stvis_pack.py` automatically downloads `sokol-shdc` into `~/.cache/stellio-stvis/bin/` (macOS arm64/x64, Linux x64/arm64, Windows x64) and cross-compiles GLSL 450 to GLES 3.00, Metal MSL, and Desktop GL 4.10 — with zero `stellio` monorepo dependencies.
+This repository bundles the standalone `stvis-pack` packager (`tools/stvis-pack/stvis_pack.py`), shader preludes, and `stvis_abi.h`. On first run, `stvis_pack.py` automatically downloads `sokol-shdc` into `~/.cache/stellio-stvis/bin/` (macOS arm64/x64, Linux x64/arm64, Windows x64) and cross-compiles GLSL 450 to GLES 3.00 (render) / 3.10 (compute), Metal MSL, WGSL and GL 4.3, with zero `stellio` monorepo dependencies.
 
 ```sh
 git clone https://github.com/stelliosoft/stellio-visualizer-presets.git
@@ -42,7 +46,7 @@ To pack one of the official presets right away:
 python3 tools/stvis-pack/stvis_pack.py build presets/classic_waveform -o classic_waveform.stvis
 ```
 
-Drag and drop the resulting `.stvis` file into the Stellio Browser Studio (or click **Watch `.stvis`** over HTTPS / `localhost` in Chromium for instant hot-reload on every rebuild). Optional `--verify` (600-frame headless check + `preview.webp` + `--sheet` / `--mp4`) is also supported when a local `stvis_headless` binary is available.
+Drag and drop the resulting `.stvis` file into the Stellio Browser Studio in Chrome (WebGPU), or click **Watch `.stvis`** over HTTPS / `localhost` for instant hot-reload on every rebuild. Optional `--verify` (600-frame headless check + `preview.webp` + `--sheet` / `--mp4`) is also supported when a local `stvis_headless` binary is available.
 
 ### Rebuilding all built-in presets (Stellio contributors)
 
@@ -58,4 +62,4 @@ Override the preset repo location when invoking `pack_builtin_presets.sh` with `
 
 - **Packager CLI:** [`tools/stvis-pack/stvis_pack.py`](tools/stvis-pack/stvis_pack.py)
 - **ABI & Uniforms:** [`tools/stvis-pack/include/stvis_abi.h`](tools/stvis-pack/include/stvis_abi.h)
-- **Shader Preludes:** [`tools/stvis-pack/prelude/stvis_prelude.{vert,frag}.glsl`](tools/stvis-pack/prelude/)
+- **Shader Preludes:** [`tools/stvis-pack/prelude/stvis_prelude.{vert,frag,comp,common}.glsl`](tools/stvis-pack/prelude/)

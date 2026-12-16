@@ -146,7 +146,7 @@ void main() {
         float wisp_field = fbm2(p_flow * 2.95 + vec2(flow_x * 2.8, -ft * 4.40));
 
         // Continuous smooth 12-tap vertical advection with per-column tongue height variation (zero flat ceiling, zero grain!)
-        float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        float ign = fract(52.9829189 * fract(dot((floor(v_uv * u_resolution) + 0.5), vec2(0.06711056, 0.00583715))));
         float base_reach = (0.45 + 0.55 * u_bass + 0.40 * u_energy + 0.32 * u_beat_impulse) * fire_intensity;
         float local_reach = base_reach * (0.48 + 1.05 * tongue_field);
         float flame_accum = 0.0;
