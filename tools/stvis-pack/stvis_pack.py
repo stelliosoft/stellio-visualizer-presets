@@ -261,6 +261,9 @@ def validate_manifest(src_dir: Path) -> dict:
             for b in p.get("buffers", []):
                 if b not in buffers:
                     fail("E_MANIFEST_SCHEMA", f"Pass '{p.get('id')}' binds unknown buffer '{b}'")
+                if p["threads"] > buffers[b].get("count", 0):
+                    fail("E_MANIFEST_SCHEMA",
+                         f"Compute pass '{p.get('id')}' runs {p['threads']} threads over buffer '{b}' of {buffers[b].get('count')}")
             continue
         ib = p.get("instance_buffer")
         if ib is not None and ib not in buffers:
