@@ -8,6 +8,7 @@ Usage:
 """
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -44,7 +45,16 @@ IS_WINDOWS = platform.system() == "Windows"
 SOKOL_SHDC = CACHE_DIR / "bin" / ("sokol-shdc.exe" if IS_WINDOWS else "sokol-shdc")
 WASM_CLANG = Path("/opt/homebrew/opt/emscripten/libexec/llvm/bin/clang")
 
-SOKOL_SHDC_BASE_URL = "https://raw.githubusercontent.com/floooh/sokol-tools-bin/master/bin"
+# One sokol-tools-bin commit, never master: a new upload there would silently change every shader the pack emits.
+SOKOL_SHDC_COMMIT = "4f5b2796806875dcf0a5a5dfa9f9dab462726a5e"
+SOKOL_SHDC_BASE_URL = f"https://raw.githubusercontent.com/floooh/sokol-tools-bin/{SOKOL_SHDC_COMMIT}/bin"
+SOKOL_SHDC_SHA256 = {
+    "osx_arm64/sokol-shdc": "54b98765886f4abd3bb86ffcf8c75c5073073a7fb009e7f693fb2f4d9ce3baa6",
+    "osx/sokol-shdc": "8d8b74e0f612f556a0f57ea5a49c1c64bf990eed518001db626332a9ef887afc",
+    "linux_arm64/sokol-shdc": "da5e56ec9dc736b9fb7b43c881b2fe5616b2dd4beef7518dcfb5d60deb0eb50c",
+    "linux/sokol-shdc": "2554534631a7c7c6c2261dc6d20a603cdabf0cc1390e293f5ca06d345bb48c13",
+    "win32/sokol-shdc.exe": "10bd643a869cbacff606c28aa44f79a55ad545981c907889b6fb28bc8977b380",
+}
 
 # Backend outputs: (sokol-shdc language, bundle extension). Render shaders: .vert/.frag; compute: .comp.
 # GLES render shaders stay GLSL ES 3.00 (run on GLES 3.0 phones); compute needs GLSL ES 3.10.
@@ -119,7 +129,7 @@ def find_headless_bin(explicit: str | None) -> Path:
     )
 
 
-def _sokol_shdc_download_url() -> str:
+def _sokol_shdc_platform_path() -> str:
     sys_name = platform.system()
     machine = platform.machine().lower()
     is_arm64 = machine in ("arm64", "aarch64")
@@ -127,27 +137,34 @@ def _sokol_shdc_download_url() -> str:
 
     if sys_name == "Darwin":
         if is_arm64:
-            return f"{SOKOL_SHDC_BASE_URL}/osx_arm64/sokol-shdc"
+            return "osx_arm64/sokol-shdc"
         if is_x64:
-            return f"{SOKOL_SHDC_BASE_URL}/osx/sokol-shdc"
+            return "osx/sokol-shdc"
     elif sys_name == "Linux":
         if is_arm64:
-            return f"{SOKOL_SHDC_BASE_URL}/linux_arm64/sokol-shdc"
+            return "linux_arm64/sokol-shdc"
         if is_x64:
-            return f"{SOKOL_SHDC_BASE_URL}/linux/sokol-shdc"
+            return "linux/sokol-shdc"
     elif sys_name == "Windows":
         if is_x64:
-            return f"{SOKOL_SHDC_BASE_URL}/win32/sokol-shdc.exe"
+            return "win32/sokol-shdc.exe"
 
     fail("E_INTERNAL", f"Unsupported platform for automatic sokol-shdc download: {sys_name} ({machine})")
     return ""
 
 
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def ensure_shdc() -> Path:
-    if SOKOL_SHDC.is_file() and (IS_WINDOWS or os.access(SOKOL_SHDC, os.X_OK)):
+    rel = _sokol_shdc_platform_path()
+    want = SOKOL_SHDC_SHA256[rel]
+    # a cached binary from another commit (an older master download) is replaced
+    if SOKOL_SHDC.is_file() and (IS_WINDOWS or os.access(SOKOL_SHDC, os.X_OK)) and _sha256(SOKOL_SHDC.read_bytes()) == want:
         return SOKOL_SHDC
 
-    url = _sokol_shdc_download_url()
+    url = f"{SOKOL_SHDC_BASE_URL}/{rel}"
     SOKOL_SHDC.parent.mkdir(parents=True, exist_ok=True)
     print(f"Downloading sokol-shdc to {SOKOL_SHDC}...", file=sys.stderr)
     tmp_fd, tmp_name = tempfile.mkstemp(prefix="sokol-shdc-", dir=str(SOKOL_SHDC.parent))
@@ -156,8 +173,8 @@ def ensure_shdc() -> Path:
         os.close(tmp_fd)
         with urllib.request.urlopen(url, timeout=60) as resp:
             data = resp.read()
-        if not data:
-            fail("E_INTERNAL", f"Empty response downloading sokol-shdc from {url}")
+        if _sha256(data) != want:
+            fail("E_INTERNAL", f"sokol-shdc from {url} does not match its pinned SHA-256")
         tmp_path.write_bytes(data)
         if not IS_WINDOWS:
             tmp_path.chmod(tmp_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
