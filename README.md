@@ -28,7 +28,7 @@ presets/<id>/
 │   ├── <shader>.frag.glsl   # GLSL 450 fragment shader body (no #version)
 │   ├── <shader>.vert.glsl   # Optional vertex shader (for instanced_quad / mesh passes)
 │   └── <shader>.comp.glsl   # Compute shader (for compute passes; workgroup 64)
-└── assets/                  # Optional PNG/JPEG/WebP textures (slots 0..3)
+└── assets/                  # Optional PNG/JPEG textures (slots 0..3; no WebP)
 ```
 
 ## Packing & Previewing

@@ -89,3 +89,13 @@ test('a manifest field of the wrong type is a schema error, not a crash', async 
   const e = await errorOf('classic_waveform', { 'manifest.json': JSON.stringify({ ...m, passes: [1] }) });
   assert.equal(e.code, 'E_MANIFEST_SCHEMA');
 });
+
+test('a WebP asset is refused, naming the asset and what to use', async () => {
+  const m = JSON.parse(fs.readFileSync(path.join(presetsDir, 'galactic_ride', 'manifest.json'), 'utf8'));
+  m.assets[0].path = 'assets/cockpit.webp';
+  const webp = enc.encode('RIFF\x1a\0\0\0WEBPVP8 ');
+  const e = await errorOf('galactic_ride', { 'manifest.json': JSON.stringify(m), 'assets/cockpit.webp': webp });
+  assert.equal(e.code, 'E_MANIFEST_SCHEMA');
+  assert.equal(e.message, 'Asset assets/cockpit.webp: WebP is not supported: save it as PNG or JPEG');
+  assert.equal(e.diagnostics[0].file, 'assets/cockpit.webp');
+});

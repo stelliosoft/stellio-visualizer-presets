@@ -120,6 +120,14 @@ export function validateManifest(m, files) {
     const ap = a.path ?? '';
     if (typeof ap !== 'string' || !ap.startsWith('assets/') || ap.includes('..')) fail(S, `Invalid asset path '${ap}'`);
     if (!(ap in files)) fail(S, `Asset file not found: ${ap}`);
+    // the runtimes decode PNG and JPEG only (stb_image on every host)
+    const b = bytes(files[ap]);
+    const png = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+    const jpeg = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+    if (!png && !jpeg) {
+      const webp = String.fromCharCode(...b.subarray(8, 12)) === 'WEBP';
+      fail(S, `Asset ${ap}: ${webp ? 'WebP is not supported' : 'not a PNG or JPEG image'}: save it as PNG or JPEG`, ap);
+    }
   }
   const targets = m.targets ?? {};
   if (Object.keys(targets).length > 16) fail(S, 'Maximum 16 targets allowed');
