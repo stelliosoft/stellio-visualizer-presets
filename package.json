@@ -1,0 +1,13 @@
+{
+  "name": "stvis-pack",
+  "version": "2.0.0",
+  "description": "Packs Stellio .stvis visualizer presets: clang and sokol-shdc as WebAssembly, the same packer as the Browser Studio",
+  "type": "module",
+  "private": true,
+  "bin": { "stvis-pack": "tools/stvis-pack/cli.mjs" },
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test tools/stvis-pack/test/*.test.mjs" },
+  "dependencies": {
+    "@yowasp/clang": "22.0.0-git20695-13"
+  }
+}

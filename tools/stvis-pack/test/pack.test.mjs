@@ -1,0 +1,82 @@
+// Golden test: every official preset packs to the committed entries (a sokol-shdc, clang or prelude change shows up
+// here), and compile errors land on the author's own file:line. UPDATE_EXPECTED=1 rewrites expected.json.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { unzipSync } from '../fflate.mjs';
+import { PackError } from '../packer.mjs';
+import { nodePacker, readTree } from '../node.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const presetsDir = path.join(here, '..', '..', '..', 'presets');
+const expectedPath = path.join(here, 'expected.json');
+const packer = await nodePacker();
+const sha = b => crypto.createHash('sha256').update(b).digest('hex').slice(0, 16);
+const enc = new TextEncoder();
+
+test('every preset packs to its expected entries, sources in src/', async () => {
+  const got = {};
+  for (const id of fs.readdirSync(presetsDir).sort()) {
+    const files = readTree(path.join(presetsDir, id));
+    const { zip } = await packer.pack(files);
+    const entries = unzipSync(zip);
+    got[id] = Object.fromEntries(Object.keys(entries).sort().map(n => [n, sha(entries[n])]));
+    for (const [p, b] of Object.entries(files)) assert.deepEqual(entries[`src/${p}`], b, `${id}: src/${p}`);
+    assert.deepEqual((await packer.pack(files)).zip, zip, `${id}: same bytes twice`);
+  }
+  if (process.env.UPDATE_EXPECTED) fs.writeFileSync(expectedPath, JSON.stringify(got, null, 1) + '\n');
+  assert.deepEqual(got, JSON.parse(fs.readFileSync(expectedPath, 'utf8')));
+});
+
+async function errorOf(id, patch) {
+  const files = { ...readTree(path.join(presetsDir, id)), ...patch };
+  try {
+    await packer.pack(files);
+  } catch (e) {
+    if (e instanceof PackError) return e;
+    throw e;
+  }
+  assert.fail('packed without an error');
+}
+
+function insertLine(src, lineNo, line) {
+  const lines = new TextDecoder().decode(src).split('\n');
+  lines.splice(lineNo - 1, 0, line);
+  return enc.encode(lines.join('\n'));
+}
+
+test('a GLSL error maps to the shader file and line', async () => {
+  const f = 'shaders/composite.frag.glsl';
+  const files = readTree(path.join(presetsDir, 'luminous_particles'));
+  const e = await errorOf('luminous_particles', { [f]: insertLine(files[f], 5, '    vec3 oops = vec3(1.0) * undefined_thing;') });
+  assert.equal(e.code, 'E_SHADER_COMPILE');
+  const d = e.diagnostics.find(x => x.severity === 'error');
+  assert.equal(`${d.file}:${d.line}`, `${f}:5`);
+  assert.match(d.message, /undefined_thing/);
+});
+
+test('a C error maps to update.c line and column', async () => {
+  const files = readTree(path.join(presetsDir, 'cover_shatter'));
+  const e = await errorOf('cover_shatter', { 'update.c': insertLine(files['update.c'], 21, 'int broken = missing_symbol + ;') });
+  assert.equal(e.code, 'E_WASM_ABI');
+  const d = e.diagnostics.find(x => x.severity === 'error');
+  assert.equal(`${d.file}:${d.line}`, 'update.c:21');
+  assert.ok(d.col > 0);
+});
+
+test('pasted Shadertoy code gets hints', async () => {
+  const toy = 'void mainImage(out vec4 fragColor, in vec2 fragCoord) {\n  fragColor = vec4(sin(iTime), 0.0, 0.0, 1.0);\n}\n';
+  const e = await errorOf('classic_waveform', { 'shaders/waveform.frag.glsl': toy });
+  const hints = e.diagnostics.filter(d => d.severity === 'hint').map(d => d.message).join('\n');
+  assert.match(hints, /mainImage/);
+  assert.match(hints, /u_time/);
+});
+
+test('invalid manifest JSON points at its line', async () => {
+  const e = await errorOf('classic_waveform', { 'manifest.json': '{\n  "format": "stvis/1",\n  "id": "x"\n  "name": "y"\n}\n' });
+  assert.equal(e.code, 'E_MANIFEST_SCHEMA');
+  assert.equal(e.diagnostics[0].line, 4);
+});

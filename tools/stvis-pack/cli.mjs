@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+// stvis-pack: packs a preset folder into a .stvis (the same packer as the Browser Studio) and verifies one headlessly.
+//   stvis-pack build <preset_dir> [-o out.stvis] [--watch] [--verify [--frames 600] [--width 540] [--height 960]
+//                    [--sheet out.png] [--mp4 out.mp4] [--headless path]]
+//   stvis-pack verify <preset.stvis> [--preview out.webp] [--sheet out.png] [--mp4 out.mp4] [--frames 600] ...
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { PackError, formatDiagnostic, sourceHash, zipStage } from './packer.mjs';
+import { nodePacker, readTree } from './node.mjs';
+
+const USAGE = `usage:
+  stvis-pack build <preset_dir> [-o out.stvis] [--watch] [--verify] [--frames N] [--width W] [--height H]
+                   [--sheet out.png] [--mp4 out.mp4] [--headless path/to/stvis_headless]
+  stvis-pack verify <preset.stvis> [--preview out.webp] [--sheet out.png] [--mp4 out.mp4] [--frames N]
+                    [--width W] [--height H] [--headless path]`;
+
+function parseArgs(argv) {
+  const opts = { _: [], frames: 600, width: 540, height: 960 };
+  const valued = { '-o': 'output', '--output': 'output', '--frames': 'frames', '--width': 'width', '--height': 'height',
+    '--sheet': 'sheet', '--mp4': 'mp4', '--headless': 'headless', '--preview': 'preview' };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a in valued) {
+      if (i + 1 >= argv.length) usage(`${a} needs a value`);
+      opts[valued[a]] = ['frames', 'width', 'height'].includes(valued[a]) ? parseInt(argv[++i], 10) : argv[++i];
+    } else if (a === '--watch' || a === '--verify') opts[a.slice(2)] = true;
+    else if (a === '-h' || a === '--help') usage();
+    else if (a.startsWith('-')) usage(`unknown option ${a}`);
+    else opts._.push(a);
+  }
+  return opts;
+}
+
+function usage(err) {
+  if (err) console.error(`stvis-pack: ${err}`);
+  console.error(USAGE);
+  process.exit(err ? 2 : 0);
+}
+
+function findHeadless(explicit) {
+  const exe = process.platform === 'win32' ? 'stvis_headless.exe' : 'stvis_headless';
+  const candidates = explicit ? [explicit] : [path.join(os.homedir(), '.cache', 'stellio-stvis', 'host', 'bin', exe),
+    ...(process.env.PATH ?? '').split(path.delimiter).map(d => path.join(d, exe))];
+  for (const c of candidates) {
+    try { fs.accessSync(c, fs.constants.X_OK); if (fs.statSync(c).isFile()) return c; } catch { /* next */ }
+  }
+  console.error(`ERROR [E_INTERNAL]: stvis_headless not found${explicit ? ` at ${explicit}` : ''} (--verify needs a local stvis_headless build; `
+    + 'omit it and preview the .stvis in the Browser Studio)');
+  process.exit(1);
+}
+
+function runVerify(stvis, o, preview) {
+  const args = [stvis, '--frames', String(o.frames), '--width', String(o.width), '--height', String(o.height)];
+  if (preview) args.push('--preview', preview);
+  if (o.sheet) args.push('--sheet', path.resolve(o.sheet));
+  if (o.mp4) args.push('--mp4', path.resolve(o.mp4));
+  const r = spawnSync(findHeadless(o.headless), args, { stdio: 'inherit' });
+  if (r.status !== 0) process.exit(r.status ?? 1);
+}
+
+function printFailure(e, suffix = '') {
+  console.error(`ERROR [${e.code}]${suffix}`);
+  for (const d of e.diagnostics) console.error(formatDiagnostic(d));
+}
+
+async function build(o) {
+  const srcDir = path.resolve(o._[1] ?? usage('build needs a preset folder'));
+  if (!fs.existsSync(path.join(srcDir, 'manifest.json'))) usage(`${srcDir} has no manifest.json`);
+  const packer = await nodePacker();
+  const outOf = manifest => path.resolve(o.output ?? `${manifest.id}.stvis`);
+
+  if (o.watch) return watch(o, srcDir, packer, outOf);
+
+  const t0 = performance.now();
+  let r;
+  try {
+    r = await packer.pack(readTree(srcDir));
+  } catch (e) {
+    if (!(e instanceof PackError)) throw e;
+    printFailure(e);
+    process.exit(1);
+  }
+  for (const d of r.warnings) console.error(formatDiagnostic(d));
+  const out = outOf(r.manifest);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, r.zip);
+  if (o.verify) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stvis_verify_'));
+    const preview = path.join(tmp, 'preview.webp');
+    runVerify(out, o, preview);
+    if (fs.existsSync(preview)) fs.writeFileSync(out, zipStage({ ...r.stage, 'preview.webp': new Uint8Array(fs.readFileSync(preview)) }));
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  console.log(`Packed ${out} (${fs.statSync(out).size} bytes) in ${Math.round(performance.now() - t0)} ms`);
+}
+
+/** Rebuilds on every change; prints diagnostics and writes <preset_dir>/.stvis/status.json (no runtime part). */
+async function watch(o, srcDir, packer, outOf) {
+  const statusDir = path.join(srcDir, '.stvis');
+  let generation = 0, timer = null, running = false, again = false, changedAt = performance.now();
+  const writeStatus = status => {
+    fs.mkdirSync(statusDir, { recursive: true });
+    const tmp = path.join(statusDir, `status.json.${process.pid}.tmp`);
+    fs.writeFileSync(tmp, JSON.stringify(status, null, 2) + '\n');
+    fs.renameSync(tmp, path.join(statusDir, 'status.json'));
+  };
+  const once = async () => {
+    if (running) { again = true; return; }
+    running = true;
+    const files = readTree(srcDir);
+    const status = { schema: 1, generation: ++generation, by: 'stvis-pack', sourceHash: await sourceHash(files),
+      builtAt: new Date().toISOString(), state: 'ok', diagnostics: [], output: null, bytes: 0, runtime: null, frame: null };
+    try {
+      const r = await packer.pack(files);
+      const out = outOf(r.manifest);
+      fs.writeFileSync(out, r.zip);
+      Object.assign(status, { diagnostics: r.warnings, output: out, bytes: r.zip.length });
+      for (const d of r.warnings) console.log(formatDiagnostic(d));
+      console.log(`ok ${out} (${r.zip.length} B) ${Math.round(performance.now() - changedAt)} ms after save`);
+    } catch (e) {
+      if (!(e instanceof PackError)) throw e;
+      Object.assign(status, { state: 'compile_error', diagnostics: e.diagnostics });
+      printFailure(e, ` ${Math.round(performance.now() - changedAt)} ms after save`);
+    }
+    writeStatus(status);
+    running = false;
+    if (again) { again = false; await once(); }
+  };
+  fs.watch(srcDir, { recursive: true }, (_ev, f) => {
+    const p = (f ?? '').split(path.sep).join('/');
+    if (p.split('/').some(s => s.startsWith('.')) || p.endsWith('.stvis')) return;
+    changedAt = performance.now();
+    clearTimeout(timer);
+    timer = setTimeout(once, 40);
+  });
+  console.log(`watching ${srcDir} (status: ${path.join(statusDir, 'status.json')})`);
+  await once();
+  await new Promise(() => {});
+}
+
+const o = parseArgs(process.argv.slice(2));
+if (o._[0] === 'build') await build(o);
+else if (o._[0] === 'verify') {
+  const f = path.resolve(o._[1] ?? usage('verify needs a .stvis file'));
+  runVerify(f, o, o.preview ? path.resolve(o.preview) : null);
+} else usage(o._[0] ? `unknown command ${o._[0]}` : 'missing command');

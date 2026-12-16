@@ -33,20 +33,23 @@ presets/<id>/
 
 ## Packing & Previewing
 
-This repository bundles the standalone `stvis-pack` packager (`tools/stvis-pack/stvis_pack.py`), shader preludes, and `stvis_abi.h`. On first run, `stvis_pack.py` automatically downloads `sokol-shdc` into `~/.cache/stellio-stvis/bin/` (macOS arm64/x64, Linux x64/arm64, Windows x64) and cross-compiles GLSL 450 to GLES 3.00 (render) / 3.10 (compute), Metal MSL, WGSL and GL 4.3, with zero `stellio` monorepo dependencies.
+`stvis-pack` (`tools/stvis-pack/`) packs a preset folder into a `.stvis`: GLSL 450 to GLES 3.00 (render) / 3.10 (compute), Metal MSL, WGSL and GL 4.3 with `sokol-shdc`, and `update.c` to `update.wasm` with clang. Both compilers run as WebAssembly (sokol-shdc built by `tools/stvis-pack/sokol-shdc/build.sh`; clang from the pinned [`@yowasp/clang`](https://yowasp.org/)), so nothing native is installed. Node 20 or newer:
 
 ```sh
 git clone https://github.com/stelliosoft/stellio-visualizer-presets.git
-python3 stellio-visualizer-presets/tools/stvis-pack/stvis_pack.py build ./my_preset -o my_preset.stvis
+cd stellio-visualizer-presets && npm ci
+npx stvis-pack build presets/classic_waveform -o classic_waveform.stvis
+npx stvis-pack build ./my_preset --watch
 ```
 
-To pack one of the official presets right away:
+- **Source inside:** every `.stvis` carries its preset folder under `src/` (manifest, shaders, `update.c`, assets), so anyone can remix it: `unzip x.stvis 'src/*'`. The players never read it.
+- **Errors** point at your own files: `shaders/main.frag.glsl:12:0: error: 'foo' : undeclared identifier [E_SHADER_COMPILE]`. Pasted Shadertoy code gets `hint` lines (`iTime is u_time`).
+- **`--watch`** rebuilds on each save and writes `<preset>/.stvis/status.json` (`generation`, `state`, `diagnostics`): an agent edits, waits for the next generation and reads it. Format: [API reference](https://stellio.ru/visualizer) §8.
+- **`--verify`** (with a local `stvis_headless`): 600 headless frames, `preview.webp`, `--sheet` / `--mp4`.
 
-```sh
-python3 tools/stvis-pack/stvis_pack.py build presets/classic_waveform -o classic_waveform.stvis
-```
+The Browser Studio runs this same packer in the page and writes byte-identical files: **Open folder** (Chrome or Edge) rebuilds and renders on each save and adds the first frames' fps, GPU time and `frame.png` to the status; **Remix** opens any preset's `src/`; **New** starts from a template.
 
-Drag and drop the resulting `.stvis` file into the Stellio Browser Studio in Chrome (WebGPU), or click **Watch `.stvis`** over HTTPS / `localhost` for instant hot-reload on every rebuild. Optional `--verify` (600-frame headless check + `preview.webp` + `--sheet` / `--mp4`) is also supported when a local `stvis_headless` binary is available.
+`npm test` packs the 9 presets and checks every entry's hash against `tools/stvis-pack/test/expected.json` (`UPDATE_EXPECTED=1 npm test` after an intended change).
 
 ### Rebuilding all built-in presets (Stellio contributors)
 
@@ -60,6 +63,6 @@ Override the preset repo location when invoking `pack_builtin_presets.sh` with `
 
 ## `stvis/1` Format Reference
 
-- **Packager CLI:** [`tools/stvis-pack/stvis_pack.py`](tools/stvis-pack/stvis_pack.py)
+- **Packager:** [`tools/stvis-pack/`](tools/stvis-pack/) (`packer.mjs` shared by `cli.mjs` and the Studio's `worker.mjs`)
 - **ABI & Uniforms:** [`tools/stvis-pack/include/stvis_abi.h`](tools/stvis-pack/include/stvis_abi.h)
 - **Shader Preludes:** [`tools/stvis-pack/prelude/stvis_prelude.{vert,frag,comp,common}.glsl`](tools/stvis-pack/prelude/)

@@ -1,0 +1,426 @@
+// stvis-pack core: one packer for the Browser Studio (in a Worker) and the Node CLI (cli.mjs).
+// Validates manifest.json, compiles shaders with sokol-shdc (WebAssembly) and update.c with clang + wasm-ld
+// (YoWASP, WebAssembly), copies the sources into src/, and writes a deterministic ZIP. The same inputs give the
+// same bytes in a browser and in Node.
+import { zipSync } from './fflate.mjs';
+
+const RENDER_LANGS = [['glsl300es', 'gles300'], ['metal_macos', 'msl'], ['glsl430', 'gl430'], ['wgsl', 'wgsl']];
+const COMPUTE_LANGS = [['glsl310es', 'gles310'], ['metal_macos', 'msl'], ['glsl430', 'gl430'], ['wgsl', 'wgsl']];
+const SHDC_SUFFIX = { glsl300es: 'glsl', glsl310es: 'glsl', glsl430: 'glsl', metal_macos: 'metal', wgsl: 'wgsl' };
+const CANONICAL_TEX_SLOTS = { u_audio_tex: 0, u_cover_tex: 1, u_lyrics_tex: 2, u_asset_0: 3, u_asset_1: 4, u_asset_2: 5,
+  u_asset_3: 6, u_pass_0: 7, u_pass_1: 8, u_pass_2: 9, u_pass_3: 10 };
+const VS_TEX_SLOTS = { u_vpass_0: 0, u_vpass_1: 1, u_vpass_2: 2, u_vpass_3: 3, u_vpass_smp: 0 };
+const KNOWN_REQUIRES = ['compute'];
+const MAX_GPU_ITEMS = 1048576;
+const SHARE_MAX_BYTES = 2 * 1024 * 1024;
+const SLUG_RE = /^[a-z0-9_-]{1,64}$/;
+const DEFAULT_FULLSCREEN_VS = `
+out vec2 v_uv;
+void main() {
+    vec2 p = vec2((gl_VertexIndex == 1) ? 3.0 : -1.0, (gl_VertexIndex == 2) ? 3.0 : -1.0);
+    gl_Position = vec4(p, 0.0, 1.0);
+    v_uv = p * 0.5 + 0.5;
+}
+`;
+// The ZIP's fixed entry time (local fields, so any time zone writes the same bytes).
+const ZIP_TIME = new Date(2026, 0, 1, 0, 0, 0);
+
+/** What goes into a bundle's `src/`: every file of these types, outside dot folders. */
+export const SOURCE_EXTENSIONS = ['glsl', 'c', 'h', 'json', 'md', 'png', 'jpg', 'jpeg', 'webp'];
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const bytes = v => (typeof v === 'string' ? enc.encode(v) : v);
+const text = v => (typeof v === 'string' ? v : dec.decode(v));
+
+export function isSourcePath(path) {
+  const parts = path.split('/');
+  if (parts.some(p => p === '' || p.startsWith('.') || p === '..')) return false;
+  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+  return path.includes('.') && SOURCE_EXTENSIONS.includes(ext);
+}
+
+/**
+ * A failed pack. `diagnostics`: [{file, line, col, severity, code, message}], `file` relative to the preset folder
+ * ("update.c", "shaders/glow.frag.glsl", "manifest.json"); line 0 = the whole file; severity "error", "warning" or
+ * "hint".
+ */
+export class PackError extends Error {
+  constructor(code, message, diagnostics = []) {
+    super(message);
+    this.code = code;
+    this.diagnostics = diagnostics.length ? diagnostics : [{ file: '', line: 0, col: 0, severity: 'error', code, message }];
+  }
+}
+
+const fail = (code, message, file = 'manifest.json') => {
+  throw new PackError(code, message, [{ file, line: 0, col: 0, severity: 'error', code, message }]);
+};
+
+/** `file:line:col: severity: message [CODE]`, the one diagnostics line format of the CLI and the Studio. */
+export function formatDiagnostic(d) {
+  return `${d.file || 'preset'}:${d.line}:${d.col}: ${d.severity}: ${d.message}${d.code ? ` [${d.code}]` : ''}`;
+}
+
+async function sha256Hex(data) {
+  const h = await crypto.subtle.digest('SHA-256', bytes(data));
+  return Array.from(new Uint8Array(h), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** SHA-256 of the lines `<path> <sha256 of the file>\n` of the preset's sources (`src/` set), sorted by path. */
+export async function sourceHash(files) {
+  let lines = '';
+  for (const p of Object.keys(files).filter(isSourcePath).sort()) lines += `${p} ${await sha256Hex(files[p])}\n`;
+  return sha256Hex(lines);
+}
+
+function parseManifest(raw) {
+  if (raw === undefined) fail('E_MANIFEST_SCHEMA', 'Missing manifest.json');
+  const src = text(raw);
+  try {
+    return JSON.parse(src);
+  } catch (e) {
+    // V8: "... in JSON at position 120 (line 6 column 5)"; older ones give only the position.
+    let line = 0, col = 0;
+    const lc = /line (\d+) column (\d+)/.exec(e.message);
+    const pos = /position (\d+)/.exec(e.message);
+    if (lc) { line = +lc[1]; col = +lc[2]; } else if (pos) {
+      const before = src.slice(0, +pos[1]).split('\n');
+      line = before.length; col = before[before.length - 1].length + 1;
+    }
+    const message = `Invalid JSON in manifest.json: ${e.message.replace(/ \(line \d+ column \d+\)$/, '')}`;
+    throw new PackError('E_MANIFEST_SCHEMA', message, [{ file: 'manifest.json', line, col, severity: 'error', code: 'E_MANIFEST_SCHEMA', message }]);
+  }
+}
+
+/** The manifest checks: schema, references, pass graph, assets. */
+export function validateManifest(m, files) {
+  const S = 'E_MANIFEST_SCHEMA';
+  if (m === null || typeof m !== 'object' || Array.isArray(m)) fail(S, 'manifest.json root must be an object');
+  if (m.format !== 'stvis/1') fail('E_FORMAT_VERSION', `Unsupported format '${m.format}' (expected 'stvis/1')`);
+  if (typeof m.id !== 'string' || !SLUG_RE.test(m.id)) fail(S, `Invalid preset id '${m.id ?? ''}'`);
+  for (const req of ['name', 'author', 'version']) {
+    if (typeof m[req] !== 'string' || !m[req]) fail(S, `Missing required string field '${req}'`);
+  }
+  if (!Array.isArray(m.inputs)) fail(S, "Missing required array 'inputs'");
+  if (m.wasm !== undefined && m.wasm !== null) {
+    if (typeof m.wasm !== 'object' || Array.isArray(m.wasm)) fail(S, "'wasm' must be an object");
+    const wpath = m.wasm.path ?? 'update.wasm';
+    if (typeof wpath !== 'string' || !wpath || wpath.startsWith('/') || wpath.includes('..') || wpath.includes('\\')) {
+      fail(S, `Unsafe wasm path '${wpath}'`);
+    }
+  }
+  const assets = m.assets ?? [];
+  if (assets.length > 4) fail(S, 'Maximum 4 assets allowed');
+  const seenSlots = new Set();
+  for (const a of assets) {
+    const slot = a.slot;
+    if (!Number.isInteger(slot) || slot < 0 || slot > 3 || seenSlots.has(slot)) fail(S, `Invalid or duplicate asset slot ${slot}`);
+    seenSlots.add(slot);
+    const ap = a.path ?? '';
+    if (typeof ap !== 'string' || !ap.startsWith('assets/') || ap.includes('..')) fail(S, `Invalid asset path '${ap}'`);
+    if (!(ap in files)) fail(S, `Asset file not found: ${ap}`);
+  }
+  const targets = m.targets ?? {};
+  if (Object.keys(targets).length > 16) fail(S, 'Maximum 16 targets allowed');
+  const requires = m.requires ?? [];
+  if (!Array.isArray(requires) || requires.some(r => !KNOWN_REQUIRES.includes(r))) {
+    fail(S, `'requires' must list only ['${KNOWN_REQUIRES.join("', '")}']`);
+  }
+  const buffers = m.buffers ?? {};
+  if (typeof buffers !== 'object' || Array.isArray(buffers) || Object.keys(buffers).length > 8) {
+    fail(S, "'buffers' must be an object of up to 8 buffers");
+  }
+  for (const [bname, b] of Object.entries(buffers)) {
+    if (!SLUG_RE.test(bname) || typeof b !== 'object' || b === null || Array.isArray(b)) fail(S, `Invalid buffer '${bname}'`);
+    if (!Number.isInteger(b.count) || b.count < 1 || b.count > MAX_GPU_ITEMS || ![16, 32, 48, 64].includes(b.stride)) {
+      fail(S, `Buffer '${bname}' needs 'count' 1..${MAX_GPU_ITEMS} and 'stride' 16, 32, 48 or 64`);
+    }
+  }
+  const passes = m.passes ?? [];
+  if (!Array.isArray(passes) || passes.length === 0 || passes.length > 16) fail(S, "'passes' must contain 1..16 passes");
+  const last = passes[passes.length - 1];
+  if ('compute' in last || last.target !== 'screen') fail(S, "Final pass must target 'screen'");
+  const usesCompute = Object.keys(buffers).length > 0 || passes.some(p => 'compute' in p);
+  if (usesCompute && !requires.includes('compute')) fail(S, 'Compute passes and buffers need "requires": ["compute"]');
+
+  // The render pass graph (edges other than :prev) must be acyclic.
+  const adj = Object.fromEntries(Object.keys(targets).map(t => [t, new Set()]));
+  for (const p of passes) {
+    if ('compute' in p) {
+      if (typeof p.compute !== 'string' || !SLUG_RE.test(p.compute)) fail(S, `Pass '${p.id}' has invalid compute shader name`);
+      if (!Number.isInteger(p.threads) || p.threads < 1 || p.threads > MAX_GPU_ITEMS) {
+        fail(S, `Compute pass '${p.id}' needs 'threads' 1..${MAX_GPU_ITEMS}`);
+      }
+      for (const b of p.buffers ?? []) {
+        if (!(b in buffers)) fail(S, `Pass '${p.id}' binds unknown buffer '${b}'`);
+        if (p.threads > (buffers[b].count ?? 0)) {
+          fail(S, `Compute pass '${p.id}' runs ${p.threads} threads over buffer '${b}' of ${buffers[b].count}`);
+        }
+      }
+      continue;
+    }
+    if (p.instance_buffer !== undefined && p.instance_buffer !== null && !(p.instance_buffer in buffers)) {
+      fail(S, `Pass '${p.id}' instance_buffer names no buffer`);
+    }
+    const shd = p.shader ?? '';
+    if (typeof shd !== 'string' || !SLUG_RE.test(shd)) fail(S, `Pass '${p.id}' has invalid shader name '${shd}'`);
+    const tgt = p.target;
+    if (tgt !== 'screen' && !(tgt in targets)) fail(S, `Pass '${p.id}' references unknown target '${tgt}'`);
+    if (p.depth_test && (tgt === 'screen' || !targets[tgt].depth)) fail(S, `Pass '${p.id}' uses depth_test without depth:true target`);
+    for (const r of p.reads ?? []) {
+      if (['audio', 'cover', 'lyrics'].includes(r) || r.startsWith('asset:')) continue;
+      const isPrev = r.endsWith(':prev');
+      const tname = isPrev ? r.slice(0, -5) : r;
+      if (!(tname in targets)) fail(S, `Pass '${p.id}' reads unknown target '${tname}'`);
+      if (isPrev && !targets[tname].feedback) fail(S, `Pass '${p.id}' reads '${r}' but target has feedback:false`);
+      if (!isPrev && tgt !== 'screen') {
+        if (tname === tgt) fail(S, `Pass '${p.id}' reads and writes '${tgt}' without :prev`);
+        adj[tname].add(tgt);
+      }
+    }
+  }
+  const color = Object.fromEntries(Object.keys(targets).map(t => [t, 0]));
+  const dfs = u => {
+    color[u] = 1;
+    for (const v of adj[u]) if (color[v] === 1 || (color[v] === 0 && dfs(v))) return true;
+    color[u] = 2;
+    return false;
+  };
+  for (const t of Object.keys(targets)) if (color[t] === 0 && dfs(t)) fail(S, 'Cycle detected in render pass DAG');
+  return m;
+}
+
+// Shadertoy and GLSL 1.x idioms that chatbots write: a hint next to the compiler's terse error.
+const SHADER_HINTS = [
+  [/^\s*#version\b/m, 'remove #version: the packer adds it (sources are GLSL 450 bodies)'],
+  [/\bmainImage\s*\(/, "Shadertoy's mainImage() is never called: write `out vec4 frag_color; void main() { ... frag_color = ...; }` and use v_uv or gl_FragCoord.xy"],
+  [/\biTime\b/, 'iTime is u_time'],
+  [/\biResolution\b/, 'iResolution is u_resolution (vec2)'],
+  [/\biMouse\b/, 'there is no mouse input: drive motion from u_time and the audio (u_energy, u_bass, stvis_fft)'],
+  [/\biChannel\d\b/, 'iChannelN does not exist: read audio with stvis_fft(bin, 0.0) / stvis_pcm(x, 0.0), images with stvis_sample_image(u_asset_0, uv), earlier passes with stvis_sample_target(u_pass_0, uv)'],
+  [/\bgl_FragColor\b/, 'gl_FragColor is GLSL 1.x: declare `out vec4 frag_color;` and write it'],
+  [/\btexture2D\s*\(/, 'texture2D() is GLSL 1.x: use stvis_sample_image(u_asset_0, uv) or stvis_sample_target(u_pass_0, uv)'],
+  [/^\s*uniform\s+(float|int|vec[234]|sampler2D)\b/m, 'declare no uniforms: the prelude defines u_time, u_resolution, u_energy and the rest; preset params are stvis_param(0..15)'],
+  [/^\s*precision\s+\w+\s+float\s*;/m, 'drop the precision line: the prelude sets it'],
+];
+
+function shaderHints(file, src) {
+  return SHADER_HINTS.filter(([re]) => re.test(src)).map(([, message]) => ({ file, line: 0, col: 0, severity: 'hint', code: '', message }));
+}
+
+function normalizeMslSlots(code, slots) {
+  code = code.replace(/(texture2d<[^>]+>\s+)(\w+)\s+\[\[texture\((\d+)\)\]\]/g, (m, p, n) => (n in slots ? `${p}${n} [[texture(${slots[n]})]]` : m));
+  return code.replace(/(sampler\s+)(\w+)\s+\[\[sampler\((\d+)\)\]\]/g, (m, p, n) => {
+    const s = n in slots ? slots[n] : slots[n.endsWith('_smp') ? n.slice(0, -4) : n];
+    return s !== undefined ? `${p}${n} [[sampler(${s})]]` : m;
+  });
+}
+
+/** A nested {dir: {file: bytes}} tree of [paths] for the clang virtual file system. */
+function tree(files, paths) {
+  const root = {};
+  for (const p of paths) {
+    const parts = p.split('/');
+    let dir = root;
+    for (const d of parts.slice(0, -1)) dir = dir[d] ??= {};
+    dir[parts[parts.length - 1]] = bytes(files[p]);
+  }
+  return root;
+}
+
+/** A ZIP of {path: bytes} in path order, deflate level 6, fixed entry times. */
+export function zipStage(stage) {
+  return zipSync(Object.fromEntries(Object.keys(stage).sort().map(k => [k, [stage[k], { level: 6, mtime: ZIP_TIME }]])));
+}
+
+/**
+ * deps: {
+ *   shdcFactory: the emscripten factory of sokol-shdc.mjs, shdcModule: its compiled WebAssembly.Module,
+ *   loadClang: async () => runClang (YoWASP; called only for a preset with update.c),
+ *   prelude: {common, vert, frag, comp} GLSL text, abiHeader: stvis_abi.h text }
+ */
+export function createPacker(deps) {
+  const preludes = Object.fromEntries(['vert', 'frag', 'comp'].map(s => [s, deps.prelude[s].replace('// @stvis_common', deps.prelude.common)]));
+
+  // One sokol-shdc instance for every shader (a fresh one per call costs ~70 MB until GC); dropped after a crash.
+  let shdc = null, seq = 0;
+  const shdcLog = { out: '', err: '' };
+  async function runShdc(name, src, langs) {
+    if (!shdc) {
+      shdc = await deps.shdcFactory({
+        instantiateWasm: (imports, ok) => { WebAssembly.instantiate(deps.shdcModule, imports).then(i => ok(i, deps.shdcModule)); return {}; },
+        print: s => { shdcLog.out += s + '\n'; },
+        printErr: s => { shdcLog.err += s + '\n'; },
+      });
+    }
+    shdcLog.out = shdcLog.err = '';
+    const dir = `/w${seq++}`;
+    shdc.FS.mkdir(dir);
+    shdc.FS.writeFile(`${dir}/${name}.glsl`, src);
+    let code;
+    // emscripten's exit() under Node also sets process.exitCode: a failed shader must not fail the CLI process.
+    const proc = globalThis.process, exitCode = proc?.exitCode;
+    try {
+      code = shdc.callMain(['-i', `${dir}/${name}.glsl`, '-o', `${dir}/${name}`, '-l', langs.map(l => l[0]).join(':'), '-f', 'bare']);
+    } catch (e) {
+      code = e?.status ?? 1;
+      shdc = null;
+    } finally {
+      if (proc) proc.exitCode = exitCode;
+    }
+    const out = {};
+    if (shdc) {
+      for (const f of shdc.FS.readdir(dir)) {
+        if (f === '.' || f === '..') continue;
+        if (f.startsWith(`${name}_prog_`)) out[f] = shdc.FS.readFile(`${dir}/${f}`, { encoding: 'utf8' });
+        shdc.FS.unlink(`${dir}/${f}`);
+      }
+      shdc.FS.rmdir(dir);
+    }
+    if (code !== 0) return { ok: false, log: (shdcLog.err + shdcLog.out).replaceAll(`${dir}/`, '') };
+    return { ok: true, files: out };
+  }
+
+  // "<path>:<line>:<col>: error: msg" in the combined file → the user's file and line.
+  function shaderDiagnostics(log, segments, fallbackFile) {
+    const diags = [];
+    for (const m of log.matchAll(/^(.*?):(\d+):(\d+)?:?\s*(error|warning):\s*(.*)$/gm)) {
+      const line = +m[2];
+      const seg = segments.find(s => line >= s.start && line < s.start + s.lines);
+      const d = { severity: m[4], code: 'E_SHADER_COMPILE', message: m[5].trim() };
+      diags.push(seg ? { file: seg.file, line: line - seg.start + 1, col: m[3] ? +m[3] : 0, ...d }
+        : { file: fallbackFile, line: 0, col: 0, ...d, message: `${d.message} (in the stvis prelude: a name of yours clashes with a prelude name such as u_time or frag_color?)` });
+    }
+    if (!diags.some(d => d.severity === 'error')) {
+      diags.push({ file: fallbackFile, line: 0, col: 0, severity: 'error', code: 'E_SHADER_COMPILE', message: log.trim().split('\n').slice(-3).join(' ') || 'sokol-shdc failed' });
+    }
+    return diags;
+  }
+
+  async function compileShader(name, combined, segments, files, langs) {
+    const r = await runShdc(name, combined, langs);
+    if (r.ok) return r.files;
+    const userFiles = segments.map(s => s.file);
+    const diags = shaderDiagnostics(r.log, segments, userFiles[userFiles.length - 1]);
+    for (const f of userFiles) diags.push(...shaderHints(f, text(files[f])));
+    throw new PackError('E_SHADER_COMPILE', `sokol-shdc failed for '${name}':\n${r.log}`, diags);
+  }
+
+  function combineRender(vsFile, vsBody, fsFile, fsBody) {
+    // Where the user's bodies land, so errors map to their own file and line.
+    const parts = ['@vs vs\n', preludes.vert, '\n'];
+    const lineOf = () => parts.join('').split('\n').length;
+    const segments = [];
+    if (vsFile) segments.push({ file: vsFile, start: lineOf(), lines: vsBody.split('\n').length });
+    parts.push(vsBody, '\n@end\n\n@fs fs\n', preludes.frag, '\n');
+    segments.push({ file: fsFile, start: lineOf(), lines: fsBody.split('\n').length });
+    parts.push(fsBody, '\n@end\n\n@program prog vs fs\n');
+    return { src: parts.join(''), segments };
+  }
+
+  async function compileWasm(files) {
+    const runClang = await deps.loadClang();
+    let stderr = '';
+    const own = Object.keys(files).filter(p => /\.(c|h)$/i.test(p) && isSourcePath(p) && !p.startsWith('include/'));
+    const fsTree = tree(files, own);
+    fsTree.include = { 'stvis_abi.h': bytes(deps.abiHeader) };
+    let out = null;
+    try {
+      out = await runClang(['clang', '--target=wasm32', '-O3', '-nostdlib', '-Iinclude', '-Wl,--no-entry',
+        '-Wl,--export=stvis_get_context_ptr', '-Wl,--export=stvis_init', '-Wl,--export=stvis_update',
+        '-fno-color-diagnostics', '-o', 'update.wasm', 'update.c'], fsTree,
+      { stderr: b => { if (b) stderr += dec.decode(b); }, stdout: null, fetchProgress: () => {} });
+    } catch (e) {
+      out = null;
+      if (!stderr) stderr = String(e?.message ?? e);
+    }
+    const diags = [...stderr.matchAll(/^([^\s:][^:\n]*):(\d+):(\d+): (fatal error|error|warning): (.*)$/gm)]
+      .map(m => ({ file: m[1], line: +m[2], col: +m[3], severity: m[4] === 'warning' ? 'warning' : 'error', code: 'E_WASM_ABI', message: m[5] }));
+    const wasm = out?.['update.wasm'];
+    if (!wasm) {
+      if (!diags.some(d => d.severity === 'error')) {
+        const msg = stderr.trim().split('\n').filter(Boolean).slice(-2).join(' ') || 'clang failed';
+        diags.push({ file: 'update.c', line: 0, col: 0, severity: 'error', code: 'E_WASM_ABI', message: msg });
+      }
+      throw new PackError('E_WASM_ABI', `wasm32 compile failed:\n${stderr}`, diags);
+    }
+    return { wasm, warnings: diags };
+  }
+
+  /**
+   * Packs a preset folder: files = {relative path: string | Uint8Array} (manifest.json, update.c, shaders/...,
+   * assets/...; other files are fine). extra = more root entries (e.g. preview.webp). Throws PackError.
+   * Returns {zip, stage, warnings, timings}.
+   */
+  async function pack(files, { extra = {} } = {}) {
+    const timings = {};
+    const manifest = validateManifest(parseManifest(files['manifest.json']), files);
+    const stage = { 'manifest.json': bytes(files['manifest.json']) };
+    for (const a of manifest.assets ?? []) stage[a.path] = bytes(files[a.path]);
+    const warnings = [];
+
+    let t0 = performance.now();
+    if (manifest.wasm) {
+      const wpath = manifest.wasm.path ?? 'update.wasm';
+      if ('update.c' in files) {
+        const r = await compileWasm(files);
+        stage[wpath] = r.wasm;
+        warnings.push(...r.warnings);
+      } else if (wpath in files) {
+        stage[wpath] = bytes(files[wpath]);
+      } else {
+        fail('E_WASM_ABI', `Manifest declares wasm '${wpath}' but neither update.c nor prebuilt wasm exists`);
+      }
+    }
+    timings.wasmMs = performance.now() - t0;
+
+    t0 = performance.now();
+    const passes = manifest.passes;
+    for (const shd of [...new Set(passes.filter(p => !('compute' in p)).map(p => p.shader))].sort()) {
+      let fsFile = `shaders/${shd}.frag.glsl`;
+      if (!(fsFile in files)) {
+        fsFile = `shaders/${shd}.glsl`;
+        if (!(fsFile in files)) fail('E_SHADER_COMPILE', `Missing fragment shader shaders/${shd}.frag.glsl`, `shaders/${shd}.frag.glsl`);
+      }
+      const vsFile = `shaders/${shd}.vert.glsl` in files ? `shaders/${shd}.vert.glsl` : null;
+      const { src, segments } = combineRender(vsFile, vsFile ? text(files[vsFile]) : DEFAULT_FULLSCREEN_VS, fsFile, text(files[fsFile]));
+      const out = await compileShader(shd, src, segments, files, RENDER_LANGS);
+      for (const [lang, ext] of RENDER_LANGS) {
+        for (const [stg, outStg] of [['vertex', 'vert'], ['fragment', 'frag']]) {
+          let code = out[`${shd}_prog_${lang}_${stg}.${SHDC_SUFFIX[lang]}`];
+          if (lang === 'metal_macos') code = normalizeMslSlots(code, stg === 'vertex' ? VS_TEX_SLOTS : CANONICAL_TEX_SLOTS);
+          stage[`shaders/${shd}.${ext}.${outStg}`] = enc.encode(code);
+        }
+      }
+    }
+    for (const shd of [...new Set(passes.filter(p => 'compute' in p).map(p => p.compute))].sort()) {
+      const csFile = `shaders/${shd}.comp.glsl`;
+      if (!(csFile in files)) fail('E_SHADER_COMPILE', `Missing compute shader ${csFile}`, csFile);
+      const head = `@cs cs\n${preludes.comp}\n`;
+      const body = text(files[csFile]);
+      const segments = [{ file: csFile, start: head.split('\n').length, lines: body.split('\n').length }];
+      const out = await compileShader(shd, `${head}${body}\n@end\n\n@program prog cs\n`, segments, files, COMPUTE_LANGS);
+      for (const [lang, ext] of COMPUTE_LANGS) {
+        let code = out[`${shd}_prog_${lang}_compute.${SHDC_SUFFIX[lang]}`];
+        if (lang === 'metal_macos') code = normalizeMslSlots(code, CANONICAL_TEX_SLOTS);
+        stage[`shaders/${shd}.${ext}.comp`] = enc.encode(code);
+      }
+    }
+    timings.shadersMs = performance.now() - t0;
+
+    for (const p of Object.keys(files).filter(isSourcePath)) stage[`src/${p}`] = bytes(files[p]);
+    Object.assign(stage, extra);
+
+    t0 = performance.now();
+    const zip = zipStage(stage);
+    timings.zipMs = performance.now() - t0;
+    if (zip.length > SHARE_MAX_BYTES) {
+      warnings.push({ file: '', line: 0, col: 0, severity: 'warning', code: 'E_BUDGET_VRAM',
+        message: `${(zip.length / 1048576).toFixed(1)} MB: over the 2 MB a shared pack allows per preset (smaller assets?)` });
+    }
+    return { zip, stage, manifest, warnings, timings };
+  }
+
+  return { pack };
+}
