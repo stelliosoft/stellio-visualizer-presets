@@ -14,10 +14,12 @@ void main() {
 
     vec3 scene = stvis_sample_target(u_pass_0, v_uv).rgb;
     vec3 bloom = stvis_sample_target(u_pass_1, v_uv).rgb;
-    float bloom_strength = stvis_mod(2) * clamp(stvis_param(0), 0.3, 2.0);
+    /* Glow intensity scales the particles' own light too: their bloom alone barely passes its threshold */
+    float glow = clamp(stvis_param(0), 0.3, 2.0);
+    float bloom_strength = stvis_mod(2) * glow;
     float exposure = stvis_mod(3);
 
-    vec3 hdr = (bg + scene + bloom * bloom_strength) * exposure;
+    vec3 hdr = (bg + scene * glow + bloom * bloom_strength) * exposure;
     vec3 ldr = aces_tonemap(hdr);
     ldr = pow(max(ldr, vec3(0.0)), vec3(1.0 / 2.2));
     float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
