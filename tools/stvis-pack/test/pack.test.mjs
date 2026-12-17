@@ -12,6 +12,14 @@ import { nodePacker, readTree } from '../node.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const presetsDir = path.join(here, '..', '..', '..', 'presets');
+// a preset folder per engine feature the error and syntax cases edit: update.c and a fullscreen shader
+const fixture = path.join(here, 'fixtures', 'wasm_ctx');
+/** Every preset as `<pack>/<id>`: presets/<pack>/<id>/manifest.json. */
+const presetIds = () => fs.readdirSync(presetsDir).sort().flatMap(pack =>
+  fs.statSync(path.join(presetsDir, pack)).isDirectory()
+    ? fs.readdirSync(path.join(presetsDir, pack)).sort()
+      .filter(id => fs.existsSync(path.join(presetsDir, pack, id, 'manifest.json'))).map(id => `${pack}/${id}`)
+    : []);
 const expectedPath = path.join(here, 'expected.json');
 const packer = await nodePacker();
 const sha = b => crypto.createHash('sha256').update(b).digest('hex').slice(0, 16);
@@ -19,7 +27,7 @@ const enc = new TextEncoder();
 
 test('every preset packs to its expected entries, sources in src/', async () => {
   const got = {};
-  for (const id of fs.readdirSync(presetsDir).sort()) {
+  for (const id of presetIds()) {
     const files = readTree(path.join(presetsDir, id));
     const { zip } = await packer.pack(files);
     const entries = unzipSync(zip);
@@ -35,8 +43,8 @@ test('every preset packs to its expected entries, sources in src/', async () => 
   assert.deepEqual(got, JSON.parse(fs.readFileSync(expectedPath, 'utf8')));
 });
 
-async function errorOf(id, patch) {
-  const files = { ...readTree(path.join(presetsDir, id)), ...patch };
+async function errorOf(patch) {
+  const files = { ...readTree(fixture), ...patch };
   try {
     await packer.pack(files);
   } catch (e) {
@@ -46,6 +54,11 @@ async function errorOf(id, patch) {
   assert.fail('packed without an error');
 }
 
+/** The line after `void main() {`, inside its body. */
+function mainBodyLine(src) {
+  return new TextDecoder().decode(src).split('\n').findIndex(l => l.startsWith('void main')) + 2;
+}
+
 function insertLine(src, lineNo, line) {
   const lines = new TextDecoder().decode(src).split('\n');
   lines.splice(lineNo - 1, 0, line);
@@ -53,87 +66,88 @@ function insertLine(src, lineNo, line) {
 }
 
 test('a GLSL error maps to the shader file and line', async () => {
-  const f = 'shaders/composite.frag.glsl';
-  const files = readTree(path.join(presetsDir, 'luminous_particles'));
-  const e = await errorOf('luminous_particles', { [f]: insertLine(files[f], 5, '    vec3 oops = vec3(1.0) * undefined_thing;') });
+  const f = 'shaders/main.frag.glsl';
+  const files = readTree(fixture);
+  const line = mainBodyLine(files[f]);
+  const e = await errorOf({ [f]: insertLine(files[f], line, '    vec3 oops = vec3(1.0) * undefined_thing;') });
   assert.equal(e.code, 'E_SHADER_COMPILE');
   const d = e.diagnostics.find(x => x.severity === 'error');
-  assert.equal(`${d.file}:${d.line}`, `${f}:5`);
+  assert.equal(`${d.file}:${d.line}`, `${f}:${line}`);
   assert.match(d.message, /undefined_thing/);
 });
 
 test('a C error maps to update.c line and column', async () => {
-  const files = readTree(path.join(presetsDir, 'cover_shatter'));
-  const e = await errorOf('cover_shatter', { 'update.c': insertLine(files['update.c'], 21, 'int broken = missing_symbol + ;') });
+  const files = readTree(fixture);
+  const e = await errorOf({ 'update.c': insertLine(files['update.c'], 8, 'int broken = missing_symbol + ;') });
   assert.equal(e.code, 'E_WASM_ABI');
   const d = e.diagnostics.find(x => x.severity === 'error');
-  assert.equal(`${d.file}:${d.line}`, 'update.c:21');
+  assert.equal(`${d.file}:${d.line}`, 'update.c:8');
   assert.ok(d.col > 0);
 });
 
 test('pasted Shadertoy code gets hints', async () => {
   const toy = 'void mainImage(out vec4 fragColor, in vec2 fragCoord) {\n  fragColor = vec4(sin(iTime), 0.0, 0.0, 1.0);\n}\n';
-  const e = await errorOf('classic_waveform', { 'shaders/waveform.frag.glsl': toy });
+  const e = await errorOf({ 'shaders/main.frag.glsl': toy });
   const hints = e.diagnostics.filter(d => d.severity === 'hint').map(d => d.message).join('\n');
   assert.match(hints, /mainImage/);
   assert.match(hints, /u_time/);
 });
 
 test('invalid manifest JSON points at its line', async () => {
-  const e = await errorOf('classic_waveform', { 'manifest.json': '{\n  "format": "stvis/1",\n  "id": "x"\n  "name": "y"\n}\n' });
+  const e = await errorOf({ 'manifest.json': '{\n  "format": "stvis/1",\n  "id": "x"\n  "name": "y"\n}\n' });
   assert.equal(e.code, 'E_MANIFEST_SCHEMA');
   assert.equal(e.diagnostics[0].line, 4);
 });
 
 test('a manifest field of the wrong type is a schema error, not a crash', async () => {
-  const m = JSON.parse(fs.readFileSync(path.join(presetsDir, 'classic_waveform', 'manifest.json'), 'utf8'));
-  const e = await errorOf('classic_waveform', { 'manifest.json': JSON.stringify({ ...m, passes: [1] }) });
+  const m = JSON.parse(fs.readFileSync(path.join(fixture, 'manifest.json'), 'utf8'));
+  const e = await errorOf({ 'manifest.json': JSON.stringify({ ...m, passes: [1] }) });
   assert.equal(e.code, 'E_MANIFEST_SCHEMA');
 });
 
 test('a WebP asset is refused, naming the asset and what to use', async () => {
-  const m = JSON.parse(fs.readFileSync(path.join(presetsDir, 'galactic_ride', 'manifest.json'), 'utf8'));
-  m.assets[0].path = 'assets/cockpit.webp';
+  const m = JSON.parse(fs.readFileSync(path.join(fixture, 'manifest.json'), 'utf8'));
+  m.assets = [{ slot: 0, path: 'assets/cockpit.webp' }];
   const webp = enc.encode('RIFF\x1a\0\0\0WEBPVP8 ');
-  const e = await errorOf('galactic_ride', { 'manifest.json': JSON.stringify(m), 'assets/cockpit.webp': webp });
+  const e = await errorOf({ 'manifest.json': JSON.stringify(m), 'assets/cockpit.webp': webp });
   assert.equal(e.code, 'E_MANIFEST_SCHEMA');
   assert.equal(e.message, 'Asset assets/cockpit.webp: WebP is not supported: save it as PNG or JPEG');
   assert.equal(e.diagnostics[0].file, 'assets/cockpit.webp');
 });
 
 test('an int shift amount packs for WGSL (Tint wants u32), the other targets too', async () => {
-  const f = 'shaders/waveform.frag.glsl';
-  const files = readTree(path.join(presetsDir, 'classic_waveform'));
+  const f = 'shaders/main.frag.glsl';
+  const files = readTree(fixture);
   // two ints shifted inside an if / else if: the shape that made Tint keep the signed amount
   const shift = '    { int c = int(v_uv.x * 64.0); if (c < 20) { frag_color.r += float((int(u_time) >> c) & 1); } else if (c == 21) { frag_color.g += 1.0; } }';
   const src = new TextDecoder().decode(files[f]).replace(/\n}\s*$/, `\n${shift}\n}\n`);
   const { stage } = await packer.pack({ ...files, [f]: enc.encode(src) });
-  assert.match(new TextDecoder().decode(stage['shaders/waveform.wgsl.frag']), />> \w+\)/);
+  assert.match(new TextDecoder().decode(stage['shaders/main.wgsl.frag']), />> \w+\)/);
 });
 
 test('#include splices a file from the preset folder; an error in it maps to that file and line', async () => {
-  const f = 'shaders/composite.frag.glsl';
-  const files = readTree(path.join(presetsDir, 'luminous_particles'));
+  const f = 'shaders/main.frag.glsl';
+  const files = readTree(fixture);
   const lib = enc.encode('// shared\nfloat lib_gain() { return 1.0; }\n');
   const withInclude = enc.encode(`#include "shaders/lib/gain.glsl"\n${new TextDecoder().decode(files[f])}`);
   const { stage } = await packer.pack({ ...files, [f]: withInclude, 'shaders/lib/gain.glsl': lib });
   assert.deepEqual(stage['src/shaders/lib/gain.glsl'], lib);
 
   const broken = enc.encode('// shared\nfloat lib_gain() { return undefined_thing; }\n');
-  const e = await errorOf('luminous_particles', { [f]: withInclude, 'shaders/lib/gain.glsl': broken });
+  const e = await errorOf({ [f]: withInclude, 'shaders/lib/gain.glsl': broken });
   const d = e.diagnostics.find(x => x.severity === 'error');
   assert.equal(`${d.file}:${d.line}`, 'shaders/lib/gain.glsl:2');
 
-  const missing = await errorOf('luminous_particles', { [f]: enc.encode(`\n#include "gain.glsl"\n`) });
+  const missing = await errorOf({ [f]: enc.encode(`\n#include "gain.glsl"\n`) });
   assert.equal(`${missing.diagnostics[0].file}:${missing.diagnostics[0].line}`, `${f}:2`);
 });
 
 test('u_cover_rect reads row 24 of a 25-row frame block on every backend', async () => {
-  const f = 'shaders/waveform.frag.glsl';
-  const files = readTree(path.join(presetsDir, 'classic_waveform'));
+  const f = 'shaders/main.frag.glsl';
+  const files = readTree(fixture);
   const src = new TextDecoder().decode(files[f]).replace(/\n}\s*$/, '\n    frag_color.rg += u_cover_rect.xy * 0.001;\n}\n');
   const { stage } = await packer.pack({ ...files, [f]: enc.encode(src) });
-  const out = ext => new TextDecoder().decode(stage[`shaders/waveform.${ext}.frag`]);
+  const out = ext => new TextDecoder().decode(stage[`shaders/main.${ext}.frag`]);
   assert.match(out('gles300'), /stvis_fs_frame\[25\]/);
   assert.match(out('gles300'), /stvis_fs_frame\[24\]/);
   assert.match(out('msl'), /_stvis_f\[25\]/);
