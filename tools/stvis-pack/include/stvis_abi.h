@@ -101,8 +101,8 @@ typedef struct MeshVertex {
     float aux0, aux1, aux2, aux3; /* location 4: vec4 a_aux (offset 48) */
 } MeshVertex;
 
-/* 384 bytes = 24 x vec4 standard shader uniform block (SG_UNIFORMLAYOUT_STD140); a preset packed for 23 (368 bytes,
- * before u_beat_ahead) reads its 23 and ignores the last */
+/* 400 bytes = 25 x vec4 standard shader uniform block (SG_UNIFORMLAYOUT_STD140); a preset packed for 23 or 24 rows
+ * (368 or 384 bytes, before u_beat_ahead or u_cover_rect) reads its rows and ignores the rest */
 typedef struct StvisFrameBlock {
     float u_resolution[2];        /* 0..7 */
     float u_screen_res[2];        /* 8..15 */
@@ -140,9 +140,13 @@ typedef struct StvisFrameBlock {
     float u_asset_aspect[4];      /* 224..239 */
     float u_mod[16];              /* 240..303 (vec4[4]) */
     float u_param[16];            /* 304..367 (vec4[4]) */
-    float u_beat_ahead;           /* 368..371: seconds until the next beat the look-ahead holds; -1, none */
-    float u_beat_confidence;      /* 372..375: that beat's strength, 0..1; 0, none */
+    float u_beat_ahead;           /* 368..371: seconds until the next beat, the look-ahead's or the beat grid's guess; -1,
+                                   * none (an older host sends 23 rows: 0 on GL, stray bytes on Metal) */
+    float u_beat_confidence;      /* 372..375: 1 for one the look-ahead holds, the grid's lock for a guess; 0, none */
     float _pad_beat[2];           /* 376..383 */
+    float u_cover_rect[4];        /* 384..399: the player's cover in the surface, normalized (x, y, w, h), top-left
+                                   * origin as u_viewport_rect; (0, 0, 1, 1) where the surface is the cover or none shows;
+                                   * an older host sends 24 rows: 0 on GL, stray bytes on Metal */
 } StvisFrameBlock;
 
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
@@ -163,7 +167,8 @@ _Static_assert(offsetof(MeshVertex, nx) == 20, "MeshVertex.nx offset mismatch");
 _Static_assert(offsetof(MeshVertex, r) == 32, "MeshVertex.r offset mismatch");
 _Static_assert(offsetof(MeshVertex, aux0) == 48, "MeshVertex.aux0 offset mismatch");
 
-_Static_assert(sizeof(StvisFrameBlock) == 384, "StvisFrameBlock size mismatch");
+_Static_assert(sizeof(StvisFrameBlock) == 400, "StvisFrameBlock size mismatch");
+_Static_assert(offsetof(StvisFrameBlock, u_cover_rect) == 384, "StvisFrameBlock.u_cover_rect offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_beat_ahead) == 368, "StvisFrameBlock.u_beat_ahead offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_event_times) == 80, "StvisFrameBlock.u_event_times offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_audio_ring) == 128, "StvisFrameBlock.u_audio_ring offset mismatch");

@@ -1,6 +1,6 @@
 // stvis/1 vertex prelude: frame block at binding 0; the pass's target reads as u_vpass_0..3 (exact texels).
 layout(binding=0) uniform stvis_vs_frame {
-    vec4 _stvis_f[24];
+    vec4 _stvis_f[25];
 };
 
 layout(binding=11) uniform texture2D u_vpass_0;

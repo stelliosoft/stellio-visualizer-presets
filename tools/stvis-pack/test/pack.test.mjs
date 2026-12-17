@@ -127,3 +127,16 @@ test('#include splices a file from the preset folder; an error in it maps to tha
   const missing = await errorOf('luminous_particles', { [f]: enc.encode(`\n#include "gain.glsl"\n`) });
   assert.equal(`${missing.diagnostics[0].file}:${missing.diagnostics[0].line}`, `${f}:2`);
 });
+
+test('u_cover_rect reads row 24 of a 25-row frame block on every backend', async () => {
+  const f = 'shaders/waveform.frag.glsl';
+  const files = readTree(path.join(presetsDir, 'classic_waveform'));
+  const src = new TextDecoder().decode(files[f]).replace(/\n}\s*$/, '\n    frag_color.rg += u_cover_rect.xy * 0.001;\n}\n');
+  const { stage } = await packer.pack({ ...files, [f]: enc.encode(src) });
+  const out = ext => new TextDecoder().decode(stage[`shaders/waveform.${ext}.frag`]);
+  assert.match(out('gles300'), /stvis_fs_frame\[25\]/);
+  assert.match(out('gles300'), /stvis_fs_frame\[24\]/);
+  assert.match(out('msl'), /_stvis_f\[25\]/);
+  assert.match(out('wgsl'), /array<vec4f, 25u>/);
+  assert.match(out('wgsl'), /x_stvis_f\[24i\]/);
+});

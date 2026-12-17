@@ -6,7 +6,7 @@ precision highp float;
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
 layout(binding=0) uniform stvis_cs_frame {
-    vec4 _stvis_f[24];
+    vec4 _stvis_f[25];
 };
 
 // Storage buffer at a pass "buffers" slot 0..3: stvis_buffer(0, Particle, particles);
