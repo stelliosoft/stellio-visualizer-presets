@@ -10,13 +10,19 @@ One `.stvis` runs unchanged on Android (OpenGL ES 3; compute needs 3.1+), iOS an
 
 | Preset | Name | Engine features demonstrated |
 |---|---|---|
-| [`dune_sand`](presets/dune/dune_sand) | Dune Sand | 393,216 compute-simulated sand grains over a CC0 dune photo (`asset:0`), kicks make grains hop (`u_beat_impulse`), a 1x1 feedback `drive` pass for gusts, grains thinned per quality tier (`u_quality`) |
+| [`dune_sand`](presets/dune/dune_sand) | Dune Sand | 393,216 compute-simulated sand grains over a CC0 dune photo (`asset:0`); the dune's ripples, baked offline from the photo into two terrain assets (`presets/dune/shared/bake/`), follow its contours with perspective and flash on bass rises; bass level, bass flux, mids and highs drive a 3x1 feedback `drive` pass (spectrum only, no beat); shaders shared with Dune Sand Night through symlinks into `presets/dune/shared/`; grains thinned per quality tier (`u_quality`) |
+| [`dune_sand_night`](presets/dune/dune_sand_night) | Dune Sand Night | Dune Sand's shaders (shared by `#include`) over a public-domain NPS photo of a rippled dune under the Milky Way: the swell lands on the photo's own ripples (their local phase, baked), cool starlit grade, stars twinkling on the highs, the Milky Way swelling with the bass (spectrum only, no beat) |
 | [`thumper`](presets/dune/thumper) | Thumper | a thumper ray-marched into a real dune photo (two assets), strikes from sub-bass rises in the look-ahead spectrum (no beat grid, 0.8 s refractory), a 6x1 feedback `drive` pass, mids and highs drive a drifting sand sheet and a veil off the dune's edge, 2,500 instanced grain glints |
 | [`dune_lyrics`](presets/dune/dune_lyrics) | Dune Lyrics | the synced lyric line (`lyrics`) written in sand over a CC0 Namib photo (two assets: portrait crop, wide frame); old lines blow away and new ones gather from grains; feedback targets catch the line change (a 64x16 `diff`) and hold the line that left (`cur`, `hold`); bass, voice band and highs (spectrum only, no beat) drive the ground drift, the line's glow and the dust off the letters |
 
 ### Classic ([`presets/classic`](presets/classic))
 
-Timeless spectrum visualizers; coming soon.
+Timeless spectrum visualizers, driven by the spectrum only.
+
+| Preset | Name | Engine features demonstrated |
+|---|---|---|
+| [`spectrum_bars`](presets/classic/spectrum_bars) | Spectrum Analyzer | LED bar analyser with gravity peak caps; per-bar state (height, cap, cap age, slow dB, auto-gain) in a 65x1 `rgba16f` feedback target; 32 or 64 bars from the screen's aspect; shared GLSL by `#include` |
+| [`spectrum_ring`](presets/classic/spectrum_ring) | Spectrum Ring | mirrored circular spectrum around the `cover`, per-bar caps and auto-gain in a 65x1 feedback target, a dB tilt so the highs read; cheaper per-pixel path at `u_quality` 2+ |
 
 ## Preset Layout
 

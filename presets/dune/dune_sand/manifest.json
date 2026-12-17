@@ -3,7 +3,7 @@
   "id": "dune_sand",
   "name": "Dune Sand",
   "author": "Stellio",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "requires": [
     "compute"
   ],
@@ -12,15 +12,24 @@
     "energy",
     "history:0.5s"
   ],
-  "optional_inputs": [
-    "beats"
-  ],
   "assets": [
     {
       "slot": 0,
       "path": "assets/dune.jpg",
       "wrap": "clamp",
       "filter": "linear"
+    },
+    {
+      "slot": 1,
+      "path": "assets/terrain_a.png",
+      "wrap": "clamp",
+      "filter": "linear"
+    },
+    {
+      "slot": 2,
+      "path": "assets/terrain_b.png",
+      "wrap": "clamp",
+      "filter": "nearest"
     }
   ],
   "params": {
@@ -107,6 +116,9 @@
         "grains"
       ],
       "reads": [
+        "asset:0",
+        "asset:1",
+        "asset:2",
         "drive"
       ]
     },
@@ -129,6 +141,8 @@
       "target": "screen",
       "reads": [
         "asset:0",
+        "asset:1",
+        "asset:2",
         "dust",
         "drive"
       ]

@@ -1,16 +1,19 @@
 # Dune Sand
 
-Wind-blown sand over a real dune photo. Music drives the wind: bass is the gust strength, each kick makes resting grains hop and
-throws a burst of sand off the crest. 393,216 grains simulated by a GPU compute pass and drawn with GPU instancing; the quality tier (`u_quality`) thins them on slower phones.
+Wind-blown sand over a real dune photo, driven by parts of the spectrum (no beat grid): the bass level is the gust, a
+sudden bass rise (positive bass flux over its running mean) makes resting grains hop and the dune's ripples flash, the
+mids push the ripples along the slope, the highs make grains glint and lift dust off the crest. 393,216 grains
+simulated by a GPU compute pass and drawn with GPU instancing; the quality tier (`u_quality`) thins them on slower phones.
 
 ## What you see
 
-- Plume: sand tongues torn off the crest into the shaded lee, heavy grains fall back, fine dust lingers as a warm haze.
-- Saltation: grains hopping up the sunlit face, bouncing and settling.
-- Drift: low streamers sweeping the near and mid field along gusty, curl-noise lanes.
-- Near-lens: a few defocused grains passing the camera.
-- Every grain is a motion-blurred capsule (1/45 s shutter), lit by the low sun with forward scatter, shadowed in the
-  lee, with quartz glints that follow the treble.
+- Ripples: the dune's own surface ripples, running along its contours and foreshortened with perspective, lit by the
+  photo's low sun; only on the sunlit sand, never on the sky or the shaded lee. Baked offline from the photo
+  (`../shared/bake/`).
+- Plume: sand tongues torn off the crest into the shaded lee; fine dust lingers as a warm haze.
+- Saltation: grains hopping up the sunlit face in the ripples' bands, bouncing and settling.
+- Drift: low streamers sweeping along the contours.
+- Every grain is a motion-blurred capsule lit by the sand under it and the low sun, with quartz glints on the highs.
 
 ## Controls
 
@@ -22,11 +25,17 @@ throws a burst of sand off the crest. 393,216 grains simulated by a GPU compute 
 | Grain size | drawn grain size |
 | Camera drift | slow parallax sway of the camera |
 
+## Files
+
+- `shaders/scene.glsl`, `shaders/scene_fx.glsl`: this photo's camera, crest, light and grade.
+- Every other shader is a symlink into `../shared/` (one copy with Dune Sand Night; `stvis-pack` packs the contents).
+- `assets/terrain_a.png`, `assets/terrain_b.png`: the ripple phase, sand mask, sun-facing and streamer coordinates,
+  from `python3 ../shared/bake/bake.py ../shared/bake/dune_sand.json assets` (prints the constants in `scene.glsl`).
+
 ## Passes
 
-`drive` (1x1 feedback: auto-gained bass gust, onset kick, treble) -> `simulate` (compute, 393,216 threads) ->
-`dust` (quarter-res haze splats from the first 131,072 grains) -> `composite` (photo, light, haze) -> `grains`
-(instanced capsules, premultiplied, onto the screen). VRAM ~44 MB in the Studio.
+`drive` (3x1 feedback: bass gust, bass-rise kick, mid creep, highs) -> `simulate` (compute, 393,216 threads) ->
+`dust` (quarter-res haze splats) -> `composite` (photo, ripples, light, haze) -> `grains` (instanced capsules).
 
 ## Photo
 
