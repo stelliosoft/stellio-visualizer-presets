@@ -1,57 +1,67 @@
-// Dune Sand Night's scene: the photo, its ground model and light. The passes are shared with Dune Sand
-// (dune_*.glsl and the pass files); this file and scene_fx.glsl are what the photo changes.
+// Dune Sand Night's scene: the photo, its ground model and light. The passes are Dune Sand's (dune_*.glsl and the
+// pass files; composite.frag.glsl adds the sand's full-resolution detail asset); this file and scene_fx.glsl are what
+// the photo changes.
 //
-// The photo (2677 x 3600, here 1523 x 2048; uv y up): a rippled dune slope rising to the right under the Milky Way.
-// Its ground is a plane under a virtual horizon VH above the ridge, so the ripples and grains shrink towards it.
-const float PHOTO_ASPECT = 0.74365;
-const vec4 PHOTO_SUB = vec4(0.0, 0.0, 1.0, 1.0);
+// The photo (6016 x 3530, uv y up): Great Sand Dunes under a moon, a 30 s exposure, stars in a deep blue sky, rippled
+// sand in front. Asset 0 is its crop PHOTO_SUB at 2048 x 2003; asset 3 the sand under the tall crop at full
+// resolution (DETAIL_SUB). The ground is a plane under a virtual horizon VH above the dunes' skyline.
+const float PHOTO_ASPECT = 1.70425;
+const vec4 PHOTO_SUB = vec4(0.29987, 0.0, 0.59990, 1.0);
+const vec4 DETAIL_SUB = vec4(0.43218, 0.0, 0.34043, 0.58017);
 const float VH = 0.50;
 const float FL = 1.6;
 const float CAMH = 1.0;
-const vec2 FOCUS_TALL = vec2(0.56, 0.5);
-const vec2 FOCUS_WIDE = vec2(0.5, 0.30);
+const vec2 FOCUS_TALL = vec2(0.60, 0.5);
+const vec2 FOCUS_WIDE = vec2(0.60, 0.40);
 
-// Terrain fields baked from the photo by tools/bake.py (assets 1 and 2): the ripples are the photo's own
-const vec2 TERRAIN_SIZE = vec2(381.0, 512.0);   // terrain_b
-const float PSI_SCALE = 137.2583;   // world units along the contours across terrain_b.rg (16 bit)
-const float PHIS_SCALE = 20.3662;   // world units along the wind across terrain_b.b (8 bit)
-const float RIPPLE_DRIFT = 0.0;     // the photo's ripples stay where they are
+// Terrain fields baked from the photo by shared/bake/bake.py (assets 1 and 2): the ripples are the photo's own
+const vec2 TERRAIN_SIZE = vec2(512.0, 501.0);   // terrain_b
+const float PSI_SCALE = 189.8808;   // world units along the contours across terrain_b.rg (16 bit)
+const float PHIS_SCALE = 25.6013;   // world units along the wind across terrain_b.b (8 bit)
+const float RIPPLE_DRIFT = 0.0;  // the photo's ripples stay where they are
 
-// The ridge against the sky, photo uv, left (near) to right (far): the plume leaves it
-const vec2 CREST[7] = vec2[7](vec2(0.0, 0.211), vec2(0.17, 0.258), vec2(0.33, 0.302), vec2(0.5, 0.339),
-                              vec2(0.67, 0.366), vec2(0.83, 0.400), vec2(1.0, 0.420));
+// The dunes' skyline, photo uv, left to right: the plume leaves it
+const vec2 CREST[7] = vec2[7](vec2(0.30, 0.288), vec2(0.40, 0.321), vec2(0.50, 0.362), vec2(0.60, 0.380),
+                              vec2(0.70, 0.408), vec2(0.80, 0.426), vec2(0.90, 0.451));
 
-// Light: starlight and sky glow from high on the left (world direction, for the grains' forward scatter)
-const vec3 SUN_DIR = vec3(-0.55, 0.65, 0.55);
-const vec3 GRAIN_TINT = vec3(0.70, 0.80, 1.0);   // display-encoded
-const float GRAIN_LIGHT = 0.95;
-const float GRAIN_AMBIENT = 0.10;
-const float AIR_LIGHT = 0.30;        // starlight on a grain up in the air: as dim as the lit sand
-const float LIT_REF = 0.035;         // linear luminance of the best-lit sand: a grain over it gets the full light
-const vec3 DUST_TINT = vec3(0.10, 0.13, 0.22);
+// Light: the moon high on the right (world direction, for the grains' forward scatter); a 30 s exposure shows
+// moonlight as sunlight, so the grains are the sand's own colour
+const vec3 SUN_DIR = vec3(0.80, 0.45, 0.40);
+const vec3 GRAIN_TINT = vec3(0.95, 0.84, 0.76);   // display-encoded
+const float GRAIN_LIGHT = 1.35;
+const float GRAIN_AMBIENT = 0.06;
+const float AIR_LIGHT = 1.0;         // moonlight on a grain up in the air
+const float LIT_REF = 0.36;          // linear luminance of the moonlit sand: a grain over it gets the full light
+const vec3 DUST_TINT = vec3(0.85, 0.62, 0.45);
+
+// The skyline itself, photo v every 0.02 of photo u from 0.30 to 0.90 (traced off the photo)
+const float SKYLINE[31] = float[31](0.2880, 0.2934, 0.2984, 0.3031, 0.3111, 0.3207, 0.3321, 0.3441, 0.3485, 0.3570,
+    0.3600, 0.3665, 0.3645, 0.3655, 0.3719, 0.3794, 0.3854, 0.3914, 0.4004, 0.4069, 0.4079, 0.4084, 0.4109, 0.4169,
+    0.4219, 0.4254, 0.4299, 0.4348, 0.4388, 0.4448, 0.4508);
 
 float ridgeV(float u) {
-    float s = clamp(u, 0.0, 1.0) * 6.0;
-    int i = min(int(s), 5);
-    return mix(CREST[i].y, CREST[i + 1].y, s - float(i));
+    float s = clamp((u - 0.30) / 0.60, 0.0, 1.0) * 30.0;
+    int i = min(int(s), 29);
+    return mix(SKYLINE[i], SKYLINE[i + 1], s - float(i));
 }
-float groundTop(float u) { return ridgeV(u) + 0.003; }   // just over the photo's crest edge
-// The sky sits at the ridge's depth: the drift moves it with the ridge, no seam
+float groundTop(float u) { return ridgeV(u) + 0.002; }
+// The sky sits at the skyline's depth: the drift moves it with the dunes, no seam
 float skyDepth(float u) { return FL * CAMH / max(VH - ridgeV(u), 0.02); }
 
-bool inLee(vec2 guv) { return false; }   // the lee is behind the ridge, out of sight
+bool inLee(vec2 guv) { return false; }   // the lee is behind the dunes, out of sight
 vec2 windwardPoint(float a, float b) {
-    float u = mix(-0.05, 1.05, b);
-    return vec2(u, (ridgeV(u) - 0.008) * sqrt(a));
+    float u = mix(0.25, 0.95, b);
+    return vec2(u, (ridgeV(u) - 0.006) * sqrt(a));
 }
 bool overBrink(vec2 guv) { return guv.y > ridgeV(guv.x) + 0.002; }
 vec2 driftPoint(float a, float b) {
-    float u = -0.05 + 1.15 * a;
+    float u = 0.25 + 0.75 * a;
     return vec2(u, (ridgeV(u) - 0.004) * pow(b, 0.7));
 }
 
-// Grains under starlight: their sand colour half washed out, cool
+// The grains drawn after the composite: the same moonlight grade as the sand, glints held to a soft sparkle
 vec3 grainColor(vec3 albedo, float light) {
-    vec3 a = mix(albedo, vec3(dot(albedo, vec3(0.3, 0.55, 0.15))), 0.55);
-    return min(a * GRAIN_TINT * light, vec3(1.0));
+    vec3 c = albedo * GRAIN_TINT * (light / (1.0 + 0.35 * max(light - 1.0, 0.0)));
+    c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), 0.35) * vec3(0.86, 0.91, 1.02) * 0.95;
+    return min(c, vec3(1.0));
 }

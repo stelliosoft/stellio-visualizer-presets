@@ -3,7 +3,7 @@
   "id": "dune_sand_night",
   "name": "Dune Sand Night",
   "author": "Stellio",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "requires": [
     "compute"
   ],
@@ -30,6 +30,12 @@
       "path": "assets/terrain_b.png",
       "wrap": "clamp",
       "filter": "nearest"
+    },
+    {
+      "slot": 3,
+      "path": "assets/night_dunes_detail.jpg",
+      "wrap": "clamp",
+      "filter": "linear"
     }
   ],
   "params": {
@@ -143,6 +149,7 @@
         "asset:0",
         "asset:1",
         "asset:2",
+        "asset:3",
         "dust",
         "drive"
       ]

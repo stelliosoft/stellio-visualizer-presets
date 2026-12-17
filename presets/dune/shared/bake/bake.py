@@ -165,6 +165,9 @@ if 'photo_phase' in cfg:
     cphi, sphi = f / A, -Rn / A
     conf = np.clip(gblur(A, 4.0) / (np.percentile(gblur(A, 4.0)[sand > 0.5], 70) + 1e-9), 0, 1)
     ripmask = ripmask * conf
+    if 'ridge_gap' in pp:   # the band under the ridge: the sky's edge, not ripples, rings in the band-pass
+        g0, g1 = pp['ridge_gap']
+        ripmask = ripmask * np.clip((rv[None, :] - v - g0) / (g1 - g0), 0, 1)
     phi = np.arctan2(sphi, cphi) / (2 * np.pi)
 else:
     phi = solve(gx, gy, w)
