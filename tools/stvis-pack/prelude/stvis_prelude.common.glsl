@@ -37,6 +37,8 @@
 #define u_asset_aspect      (_stvis_f[14])
 #define u_beat_ahead        (_stvis_f[23].x)
 #define u_beat_confidence   (_stvis_f[23].y)
+// 1.0 when the OS asks for reduced motion (the engine limits full-screen flashes already); calm the motion then
+#define u_reduce_motion     (_stvis_f[23].z)
 // The player's cover in this surface: (x, y, w, h) in fractions of the surface, top-left origin as u_viewport_rect;
 // outside 0..1 where the surface is smaller than the cover. (0, 0, 1, 1) where the screen has no cover slot. In v_uv
 // (bottom-left) the cover spans x in [x, x + w], y in [1 - y - h, 1 - y]. An older host leaves it 0 (GL) or stray
