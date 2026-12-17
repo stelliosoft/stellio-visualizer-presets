@@ -17,7 +17,12 @@ One `.stvis` runs unchanged on Android (OpenGL ES 3; compute needs 3.1+), iOS an
 
 ### Classic ([`presets/classic`](presets/classic))
 
-Timeless spectrum visualizers; coming soon.
+Timeless spectrum visualizers, driven by the spectrum only.
+
+| Preset | Name | Engine features demonstrated |
+|---|---|---|
+| [`spectrum_bars`](presets/classic/spectrum_bars) | Spectrum Analyzer | LED bar analyser with gravity peak caps; per-bar state (height, cap, cap age, slow dB, auto-gain) in a 65x1 `rgba16f` feedback target; 32 or 64 bars from the screen's aspect; shared GLSL by `#include` |
+| [`spectrum_ring`](presets/classic/spectrum_ring) | Spectrum Ring | mirrored circular spectrum around the `cover`, per-bar caps and auto-gain in a 65x1 feedback target, a dB tilt so the highs read; cheaper per-pixel path at `u_quality` 2+ |
 
 ## Preset Layout
 
