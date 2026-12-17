@@ -9,5 +9,8 @@
   "scripts": { "test": "node --test tools/stvis-pack/test/*.test.mjs" },
   "dependencies": {
     "@yowasp/clang": "22.0.0-git20695-13"
+  },
+  "optionalDependencies": {
+    "webgpu": "0.6.2"
   }
 }

@@ -4,9 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { unzipSync } from '../fflate.mjs';
+import { unzipSync, zipSync } from '../fflate.mjs';
 import { PackError } from '../packer.mjs';
 import { nodePacker, readTree } from '../node.mjs';
 
@@ -24,6 +26,25 @@ const expectedPath = path.join(here, 'expected.json');
 const packer = await nodePacker();
 const sha = b => crypto.createHash('sha256').update(b).digest('hex').slice(0, 16);
 const enc = new TextEncoder();
+const dec = new TextDecoder();
+const webgpu = await import('webgpu').catch(() => null);
+/** WebGPU's (Dawn's Tint, as in Chrome) compile errors of each WGSL stage of a bundle's entries. */
+let gpu = null, device = null; // gpu stays referenced: Dawn crashes the process once it is collected
+async function webgpuErrors(entries) {
+  if (!device) {
+    Object.assign(globalThis, webgpu.globals);
+    gpu = webgpu.create([]);
+    device = await (await gpu.requestAdapter()).requestDevice();
+    device.addEventListener('uncapturederror', e => e.preventDefault());
+  }
+  const errors = [];
+  for (const [p, b] of Object.entries(entries).filter(([q]) => /\.wgsl\.(vert|frag|comp)$/.test(q))) {
+    const info = await device.createShaderModule({ code: dec.decode(b) }).getCompilationInfo();
+    errors.push(...info.messages.filter(m => m.type === 'error').map(m => `${p}:${m.lineNum}: ${m.message}`));
+  }
+  return errors;
+}
+const packedEntries = {};
 
 test('every preset packs to its expected entries, sources in src/', async () => {
   const got = {};
@@ -31,6 +52,7 @@ test('every preset packs to its expected entries, sources in src/', async () => 
     const files = readTree(path.join(presetsDir, id));
     const { zip } = await packer.pack(files);
     const entries = unzipSync(zip);
+    packedEntries[id] = entries;
     got[id] = Object.fromEntries(Object.keys(entries).sort().map(n => [n, sha(entries[n])]));
     assert.ok(entries['src/manifest.json'], `${id}: src/manifest.json (Remix starts from it)`);
     for (const [p, b] of Object.entries(files)) {
@@ -41,6 +63,10 @@ test('every preset packs to its expected entries, sources in src/', async () => 
   }
   if (process.env.UPDATE_EXPECTED) fs.writeFileSync(expectedPath, JSON.stringify(got, null, 1) + '\n');
   assert.deepEqual(got, JSON.parse(fs.readFileSync(expectedPath, 'utf8')));
+});
+
+test('every preset compiles in WebGPU', { skip: !webgpu && 'the optional webgpu package is missing' }, async () => {
+  for (const [id, entries] of Object.entries(packedEntries)) assert.deepEqual(await webgpuErrors(entries), [], id);
 });
 
 async function errorOf(patch) {
@@ -153,4 +179,35 @@ test('u_cover_rect reads row 24 of a 25-row frame block on GLES, Metal and WGSL'
   assert.match(out('msl'), /_stvis_f\[25\]/);
   assert.match(out('wgsl'), /array<vec4f, 25u>/);
   assert.match(out('wgsl'), /x_stvis_f\[24i\]/);
+});
+
+test('a GLSL name WGSL reserves (target, match) packs renamed and compiles in WebGPU', async () => {
+  const f = 'shaders/main.frag.glsl';
+  const files = readTree(fixture);
+  const fn = 'float match(float target) { float type = target * 0.5; return type; }\nvoid main() {';
+  const src = dec.decode(files[f]).replace('void main() {', fn).replace(/\n}\s*$/, '\n    frag_color.r += match(u_time) * 0.001;\n}\n');
+  const { stage } = await packer.pack({ ...files, [f]: enc.encode(src) });
+  const wgsl = dec.decode(stage['shaders/main.wgsl.frag']);
+  assert.match(wgsl, /w_target/);
+  assert.doesNotMatch(wgsl, /\b(target|match|type)\b/);
+  assert.equal(dec.decode(stage[`src/${f}`]), src, 'src/ keeps the names as written');
+  if (webgpu) assert.deepEqual(await webgpuErrors(stage), []);
+});
+
+test('--verify names the GLSL line of a word WebGPU refuses, before the headless run', { skip: !webgpu && 'the optional webgpu package is missing' }, async () => {
+  const f = 'shaders/main.frag.glsl';
+  const files = readTree(fixture);
+  const { stage } = await packer.pack(files);
+  // a bundle from a packer before the renaming: Tint kept the GLSL name
+  const src = dec.decode(files[f]).replace('void main() {', 'void main() {\n    float target = 1.0;');
+  const wgsl = dec.decode(stage['shaders/main.wgsl.frag']).replace(/fn main_1\(\) \{/, 'fn main_1() {\n  var target : f32 = 1.0f;');
+  assert.match(wgsl, /var target/);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stvis_wgsl_'));
+  const bad = path.join(tmp, 'bad.stvis');
+  fs.writeFileSync(bad, zipSync({ ...stage, 'shaders/main.wgsl.frag': enc.encode(wgsl), [`src/${f}`]: enc.encode(src) }));
+  const r = spawnSync(process.execPath, [path.join(here, '..', 'cli.mjs'), 'verify', bad, '--headless', '/nonexistent'], { encoding: 'utf8' });
+  fs.rmSync(tmp, { recursive: true, force: true });
+  assert.equal(r.status, 1);
+  const line = src.split('\n').findIndex(l => /float target/.test(l)) + 1;
+  assert.match(r.stderr, new RegExp(`${f}:${line}:0: error: 'target' is a WGSL \\(WebGPU\\) reserved word: rename it`));
 });

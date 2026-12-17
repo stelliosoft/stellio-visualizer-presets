@@ -301,6 +301,34 @@ function withUnsignedShifts(pieces) {
   return pieces.flatMap(p => (typeof p === 'string' ? [p] : [SHAMT_FNS, { lines: unsignedShifts(p.lines.join('\n')).split('\n'), map: p.map }]));
 }
 
+/*
+ * WGSL's keywords and reserved words (WGSL spec, "Keyword and reserved word" lists) that GLSL lets a shader name a
+ * variable, function, parameter or field. Tint keeps a GLSL name as it is, so WebGPU refused the shader
+ * ('target' is a reserved keyword). Words GLSL reserves itself (layout, highp, common, ...) and its builtin mod() are
+ * not here.
+ */
+const WGSL_ONLY_RESERVED = `NULL Self abstract alias alignas alignof as asm_fragment async auto await become catch co_await
+  co_return co_yield column_major compile compile_fragment concept const_assert const_cast consteval constexpr constinit
+  continuing crate debugger decltype delete demote demote_to_helper diagnostic dynamic_cast enable explicit export extends
+  fallthrough final finally fn friend from fxgroup get groupshared impl implements import instanceof let loop macro
+  macro_rules match meta module move mut mutable new nil noexcept nointerpolation non_coherent noncoherent null nullptr of
+  operator override package packoffset pass pixelfragment premerge priv protected pub ref regardless register
+  reinterpret_cast require requires self set snorm static_assert static_cast std super target thread_local throw trait try
+  type typeid typename typeof unless unorm unsafe unsized use var virtual wgsl where with yield`.split(/\s+/);
+const WGSL_RESERVED_RE = new RegExp(`\\b(${WGSL_ONLY_RESERVED.join('|')})\\b`, 'g');
+export const WGSL_RENAME_PREFIX = 'w_';
+
+/** A GLSL line with each WGSL-reserved name prefixed w_ (target → w_target); directives and layout(...) kept. */
+function wgslSafeLine(ln) {
+  if (/^\s*#\s*(version|extension|pragma|line)\b/.test(ln)) return ln;
+  return ln.split(/(layout\s*\([^)]*\))/).map((part, i) => (i % 2 ? part : part.replace(WGSL_RESERVED_RE, `${WGSL_RENAME_PREFIX}$1`))).join('');
+}
+
+/** The user's lines of a shader made WGSL-safe, every target alike so the outputs keep one set of names. */
+function withWgslSafeNames(pieces) {
+  return pieces.map(p => (typeof p === 'string' ? p : { lines: p.lines.map(wgslSafeLine), map: p.map }));
+}
+
 function normalizeMslSlots(code, slots) {
   code = code.replace(/(texture2d<[^>]+>\s+)(\w+)\s+\[\[texture\((\d+)\)\]\]/g, (m, p, n) => (n in slots ? `${p}${n} [[texture(${slots[n]})]]` : m));
   return code.replace(/(sampler\s+)(\w+)\s+\[\[sampler\((\d+)\)\]\]/g, (m, p, n) => {
@@ -401,7 +429,8 @@ export function createPacker(deps) {
     return diags;
   }
 
-  async function compileShader(name, pieces, files, langs, defines = []) {
+  async function compileShader(name, userPieces, files, langs, defines = []) {
+    const pieces = withWgslSafeNames(userPieces);
     let { src, map } = assemble(pieces);
     let r = await runShdc(name, src, langs, defines);
     if (!r.ok && /no matching overload for 'operator (>>|<<) /.test(r.log)) {

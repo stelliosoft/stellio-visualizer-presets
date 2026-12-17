@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PackError, formatDiagnostic, sourceHash, zipStage } from './packer.mjs';
+import { unzipSync } from './fflate.mjs';
 import { nodePacker, readTree } from './node.mjs';
 
 const USAGE = `usage:
@@ -51,7 +52,45 @@ function findHeadless(explicit) {
   process.exit(1);
 }
 
-function runVerify(stvis, o, preview) {
+/**
+ * Every WGSL stage of a bundle compiled by WebGPU itself (Dawn's Tint, as in Chrome; the optional `webgpu` package):
+ * the Studio's E_SHADER_COMPILE caught at pack time. A reserved word names the GLSL line that holds it.
+ */
+async function wgslDiagnostics(entries) {
+  let webgpu;
+  try {
+    webgpu = await import('webgpu');
+  } catch {
+    console.error('warning: WGSL not checked: the optional webgpu package is missing (npm install)');
+    return [];
+  }
+  Object.assign(globalThis, webgpu.globals);
+  const gpu = webgpu.create([]); // referenced until the device is destroyed: Dawn crashes once it is collected
+  const device = await (await gpu.requestAdapter()).requestDevice();
+  device.addEventListener('uncapturederror', e => e.preventDefault());
+  const dec = new TextDecoder(), diags = [];
+  const sources = Object.entries(entries).filter(([p]) => p.startsWith('src/') && p.endsWith('.glsl'));
+  for (const [p, code] of Object.entries(entries).filter(([q]) => /\.wgsl\.(vert|frag|comp)$/.test(q))) {
+    const info = await device.createShaderModule({ code: dec.decode(code) }).getCompilationInfo();
+    for (const m of info.messages.filter(x => x.type === 'error')) {
+      const word = /'(\w+)' is a reserved keyword/.exec(m.message)?.[1];
+      const at = word && sources.flatMap(([f, b]) => dec.decode(b).split('\n').flatMap((ln, i) =>
+        (new RegExp(`\\b${word}\\b`).test(ln) ? [{ file: f.slice(4), line: i + 1 }] : [])))[0];
+      diags.push(at
+        ? { ...at, col: 0, severity: 'error', code: 'E_SHADER_COMPILE', message: `'${word}' is a WGSL (WebGPU) reserved word: rename it` }
+        : { file: p, line: m.lineNum, col: m.linePos, severity: 'error', code: 'E_SHADER_COMPILE', message: `${m.message} (WGSL, the WebGPU translation)` });
+    }
+  }
+  device.destroy();
+  return diags;
+}
+
+async function runVerify(stvis, o, preview) {
+  const wgsl = await wgslDiagnostics(unzipSync(new Uint8Array(fs.readFileSync(stvis))));
+  if (wgsl.length) {
+    printFailure({ code: 'E_SHADER_COMPILE', diagnostics: wgsl }, ' (WebGPU)');
+    process.exit(1);
+  }
   const args = [stvis, '--frames', String(o.frames), '--width', String(o.width), '--height', String(o.height)];
   if (preview) args.push('--preview', preview);
   if (o.sheet) args.push('--sheet', path.resolve(o.sheet));
@@ -89,7 +128,7 @@ async function build(o) {
   if (o.verify) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stvis_verify_'));
     const preview = path.join(tmp, 'preview.webp');
-    runVerify(out, o, preview);
+    await runVerify(out, o, preview);
     if (fs.existsSync(preview)) fs.writeFileSync(out, zipStage({ ...r.stage, 'preview.webp': new Uint8Array(fs.readFileSync(preview)) }));
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -149,5 +188,5 @@ const o = parseArgs(process.argv.slice(2));
 if (o._[0] === 'build') await build(o);
 else if (o._[0] === 'verify') {
   const f = path.resolve(o._[1] ?? usage('verify needs a .stvis file'));
-  runVerify(f, o, o.preview ? path.resolve(o.preview) : null);
+  await runVerify(f, o, o.preview ? path.resolve(o.preview) : null);
 } else usage(o._[0] ? `unknown command ${o._[0]}` : 'missing command');
