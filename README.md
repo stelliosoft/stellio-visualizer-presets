@@ -10,7 +10,7 @@ One `.stvis` runs unchanged on Android (OpenGL ES 3; compute needs 3.1+), iOS an
 
 | Preset | Name | Engine features demonstrated |
 |---|---|---|
-| [`dune_sand`](presets/dune/dune_sand) | Dune Sand | 393,216 compute-simulated sand grains over a CC0 dune photo (`asset:0`), kicks make grains hop (`u_beat_impulse`), a 1x1 feedback `drive` pass for gusts, grains thinned per quality tier (`u_quality`) |
+| [`dune_sand`](presets/dune/dune_sand) | Dune Sand | 393,216 compute-simulated sand grains over a CC0 dune photo (`asset:0`); the dune's ripples, baked offline from the photo into two terrain assets (`presets/dune/shared/bake/`), follow its contours with perspective and flash on bass rises; bass level, bass flux, mids and highs drive a 3x1 feedback `drive` pass (spectrum only, no beat); shaders shared with Dune Sand Night through symlinks into `presets/dune/shared/`; grains thinned per quality tier (`u_quality`) |
 | [`thumper`](presets/dune/thumper) | Thumper | a thumper ray-marched into a real dune photo (two assets), strikes from sub-bass rises in the look-ahead spectrum (no beat grid, 0.8 s refractory), a 6x1 feedback `drive` pass, mids and highs drive a drifting sand sheet and a veil off the dune's edge, 2,500 instanced grain glints |
 | [`dune_lyrics`](presets/dune/dune_lyrics) | Dune Lyrics | the synced lyric line (`lyrics`) written in sand over a CC0 Namib photo (two assets: portrait crop, wide frame); old lines blow away and new ones gather from grains; feedback targets catch the line change (a 64x16 `diff`) and hold the line that left (`cur`, `hold`); bass, voice band and highs (spectrum only, no beat) drive the ground drift, the line's glow and the dust off the letters |
 
