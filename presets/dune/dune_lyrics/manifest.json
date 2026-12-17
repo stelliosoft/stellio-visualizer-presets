@@ -1,0 +1,37 @@
+{
+  "format": "stvis/1",
+  "id": "dune_lyrics",
+  "name": "Dune Lyrics",
+  "author": "Stellio",
+  "version": "1.2.0",
+  "inputs": ["spectrum", "lyrics"],
+  "assets": [
+    { "slot": 0, "path": "assets/namib.jpg", "wrap": "clamp", "filter": "linear" },
+    { "slot": 1, "path": "assets/namib_wide.jpg", "wrap": "clamp", "filter": "linear" }
+  ],
+  "params": {
+    "wind": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Wind" },
+    "glow": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Voice glow" },
+    "text_size": { "type": "float", "default": 1.0, "min": 0.7, "max": 1.0, "label": "Text width" }
+  },
+  "modulators": {
+    "flow": { "integrate": "bass", "speed": 1.8, "base": 0.12 }
+  },
+  "targets": {
+    "diff":  { "format": "rgba8",   "width": 64,  "height": 16, "filter": "nearest" },
+    "state": { "format": "rgba16f", "width": 2,   "height": 1,  "feedback": true, "filter": "nearest" },
+    "hold":  { "format": "rgba8",   "width": 512, "height": 128, "feedback": true, "filter": "nearest" },
+    "cur":   { "format": "rgba8",   "width": 512, "height": 128, "feedback": true, "filter": "nearest" },
+    "prep":  { "format": "rgba8",   "width": 512, "height": 128, "filter": "linear" },
+    "halo":  { "format": "rgba8",   "width": 128, "height": 32,  "filter": "linear" }
+  },
+  "passes": [
+    { "id": "diff",  "geometry": "fullscreen", "shader": "diff",  "target": "diff",  "reads": ["lyrics", "cur:prev"] },
+    { "id": "state", "geometry": "fullscreen", "shader": "state", "target": "state", "reads": ["state:prev", "diff", "audio"] },
+    { "id": "hold",  "geometry": "fullscreen", "shader": "hold",  "target": "hold",  "reads": ["state", "cur:prev", "hold:prev"] },
+    { "id": "cur",   "geometry": "fullscreen", "shader": "copy",  "target": "cur",   "reads": ["lyrics"] },
+    { "id": "prep",  "geometry": "fullscreen", "shader": "prep",  "target": "prep",  "reads": ["cur", "hold"] },
+    { "id": "halo",  "geometry": "fullscreen", "shader": "halo",  "target": "halo",  "reads": ["prep"] },
+    { "id": "scene", "geometry": "fullscreen", "shader": "scene", "target": "screen", "reads": ["asset:0", "asset:1", "prep", "halo", "state"] }
+  ]
+}
