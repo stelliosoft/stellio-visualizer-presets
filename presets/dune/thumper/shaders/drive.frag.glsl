@@ -7,6 +7,8 @@ out vec4 frag_color;
 
 
 const float AHEAD = 0.145;   // s: the look-ahead row we detect in (the hosts send 0.15 s)
+const float ONSET_FRAC = 0.25;  // share of the rise that marks the onset row
+const float IMPACT_LAG = -0.02;  // s: impact after that row
 const float REFRACT = 0.8;   // s between impacts at least; 90% of the recent gap (to 0.98 s) once it settles
 
 float band(float x0, float x1, float off) {
@@ -16,6 +18,9 @@ float band(float x0, float x1, float off) {
 }
 // log bins over 20 Hz .. 20 kHz: x = log(f / 20) / log(1000)
 float subbass(float off) { return band(0.06, 0.23, off); } // ~30 .. 100 Hz
+float punch(float off) { return band(0.25, 0.37, off); }   // ~110 .. 250 Hz: a kick's body; a bass line note has little
+// the low end a listener hears as the hit: a kick's body often leads its sub (an 808's sub swells ~80 ms later)
+float lowb(float off) { return subbass(off) + 0.7 * punch(off); }
 
 void main() {
     int ix = int(gl_FragCoord.x);
@@ -59,18 +64,29 @@ void main() {
         s0.x = -1.0;
     }
 
-    // sub-bass rise in the look-ahead: now's row at AHEAD against 50 ms before it
-    float e = subbass(AHEAD);
-    float rise = max(e - max(subbass(AHEAD - 0.035), subbass(AHEAD - 0.06)), 0.0);
+    // low-end rise in the look-ahead: now's row at AHEAD against 50 ms before it
+    float e = lowb(AHEAD);
+    float rise = max(e - max(lowb(AHEAD - 0.035), lowb(AHEAD - 0.06)), 0.0);
     s1.w = max(e, s1.w * exp(-dt / 6.0));                    // slow peak of the sub-bass
     s3.z = max(rise, s3.z * exp(-dt / 2.5));                 // recent strongest rise: kicks, not the bass line
+    float prise = max(punch(AHEAD) - max(punch(AHEAD - 0.035), punch(AHEAD - 0.06)), 0.0);
+    s3.w = max(prise, s3.w * exp(-dt / 2.5));                // recent strongest punch rise
     float thr = max(max(1.8 * s1.z, 0.28 * s3.z), 0.06 * s1.w + 0.004);
     // a long wait lowers the bar: a softer bass rise may strike after ~1.6 s, so the rhythm keeps no 3 s holes
-    thr *= mix(1.0, 0.55, smoothstep(1.5, 2.2, t + AHEAD - s0.y));
+    float wait = smoothstep(1.5, 2.2, t + AHEAD - s0.y);
+    thr *= mix(1.0, 0.55, wait);
     bool playing = u_is_playing > 0.5;
-    bool loud = e > 0.42 * s1.w && s1.w > 0.02;
-    bool sharp = rise > 0.12 * e;                              // a hit, not a swell (ambient pads never strike)
-    float impact = t + AHEAD - 0.015;
+    bool loud = e > mix(0.42, 0.25, wait) * s1.w && s1.w > 0.02;
+    bool sharp = rise > mix(0.12, 0.06, wait) * e;             // a hit, not a swell (ambient pads never strike)
+    bool kick = prise > mix(0.3, 0.08, wait) * s3.w;           // the body rises with it: a kick, not a bass line note
+    // land on the onset itself: scan the look-ahead rows (120/s) for the first that left the floor before the rise
+    float e_pre = min(lowb(AHEAD - 0.075), lowb(AHEAD - 0.067));
+    float on_off = AHEAD;
+    for (int k = 0; k <= 9; k++) {
+        float off = AHEAD - 0.075 + float(k) / 120.0;
+        if (lowb(off) > e_pre + ONSET_FRAC * (e - e_pre)) { on_off = off; break; }
+    }
+    float impact = t + on_off + IMPACT_LAG;
     if (playing && s0.x < 0.0 && loud && sharp && rise > thr && impact - s0.y >= clamp(0.9 * s1.y, REFRACT, 0.98)) {
         s0.x = impact;
         float k = clamp(rise / max(thr, 1e-4), 1.0, 3.0);

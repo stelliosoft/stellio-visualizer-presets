@@ -1,17 +1,17 @@
 // Shared by drive, scene and grains: the photo's camera, the thumper's place in it, its strike timing and the ring.
-// Units: metres. Camera at the origin looking down +z (pitched down), y up. Photo pixels: the 1620x2880 crop, y down.
+// Units: metres. Camera at the origin looking down +z (pitched down), y up. Photo pixels: the 1688x3000 crop, y down.
 
-const vec2 PHOTO_PX = vec2(1620.0, 2880.0);
-const float PHOTO_ASPECT = 0.5625;
-const float FOCAL = 3956.0;               // px: a 40 degree vertical field of view over the photo's height
-const float PITCH = 0.0855;               // rad the camera looks down (horizon ~340 px above the centre)
-const vec2 BASE_PX = vec2(668.0, 1497.0); // where the stake enters the sand
-const float BASE_DIST = 58.0;             // m along the ray to it
-const vec3 SUN = vec3(0.808, 0.375, -0.455) / 1.0; // from the right, low, a little towards the camera (shadows go left)
-const vec3 GROUND_N = vec3(-0.06, 0.975, -0.215);  // the slope faces the camera (~13 degrees) and leans a little left
+const vec2 PHOTO_PX = vec2(1688.0, 3000.0);
+const float PHOTO_ASPECT = 0.5627;
+const float FOCAL = 1705.0;               // px: a wide lens from a dune crest, ~83 degrees over the photo's height
+const float PITCH = 0.66;                 // rad the camera looks down (~38 degrees; horizon near the top)
+const vec2 BASE_PX = vec2(1031.0, 1469.0); // where the stake enters the sand: the rippled slope below the crest
+const float BASE_DIST = 17.6;             // m along the ray to it (~97 px per metre there)
+const vec3 SUN = vec3(-0.80, 0.78, 0.15); // low from the left, a little behind (shadows fall right)
+const vec3 GROUND_N = vec3(0.20, 0.95, -0.25); // the rippled slope falls away to the right and towards the camera
 
 const float FALL = 0.13;      // s: hammer drop, lands on the bass hit
-const float LIFT = 0.62;      // m the hammer rises
+const float LIFT = 0.40;      // the hammer weight's rise (thumper units, x1.3 m)
 const float MIN_GAP = 0.8;    // s: never strike faster
 
 // drive texels (rgba32f, 6x1), all from the spectrum (no beat grid):
@@ -58,13 +58,31 @@ vec2 photo_to_screen(vec2 puv, vec2 res) {
 vec2 px_to_puv(vec2 px) { return vec2(px.x / PHOTO_PX.x, 1.0 - px.y / PHOTO_PX.y); }
 vec2 puv_to_px(vec2 puv) { return vec2(puv.x * PHOTO_PX.x, (1.0 - puv.y) * PHOTO_PX.y); }
 
-// The near dune's crest in front of the thumper: pixels below it (larger y) are that dune, nothing behind shows.
-// the near dune's lit top edge, where the wind lifts spindrift (photo px)
-float edge_y(float x) { return x < 900.0 ? mix(1733.0, 1537.0, x / 900.0) : mix(1537.0, 1510.0, (x - 900.0) / 720.0); }
-
-float crest_y(float x) {
-    float t = clamp((x - 200.0) / 1300.0, 0.0, 1.0);
-    return mix(1600.0, 1517.0, t) - 22.0 * sin(t * 3.14159);
+// piecewise-linear curve through 8 points (x ascending)
+float curve8(float x, vec2 p0, vec2 p1, vec2 p2, vec2 p3, vec2 p4, vec2 p5, vec2 p6, vec2 p7) {
+    if (x <= p0.x) return p0.y;
+    if (x < p1.x) return mix(p0.y, p1.y, (x - p0.x) / (p1.x - p0.x));
+    if (x < p2.x) return mix(p1.y, p2.y, (x - p1.x) / (p2.x - p1.x));
+    if (x < p3.x) return mix(p2.y, p3.y, (x - p2.x) / (p3.x - p2.x));
+    if (x < p4.x) return mix(p3.y, p4.y, (x - p3.x) / (p4.x - p3.x));
+    if (x < p5.x) return mix(p4.y, p5.y, (x - p4.x) / (p5.x - p4.x));
+    if (x < p6.x) return mix(p5.y, p6.y, (x - p5.x) / (p6.x - p5.x));
+    if (x < p7.x) return mix(p6.y, p7.y, (x - p6.x) / (p7.x - p6.x));
+    return p7.y;
+}
+// The sharp crest between the smooth sunlit face (left) and the rippled slope the thumper stands on (right):
+// x of the crest at photo row y. Right of it is the thumper's slope.
+float crest_x(float y) {
+    if (y < 1356.0)
+        return curve8(y, vec2(612.0, 1681.0), vec2(888.0, 1489.0), vec2(995.0, 1277.0), vec2(1080.0, 1064.0),
+                      vec2(1165.0, 894.0), vec2(1250.0, 787.0), vec2(1300.0, 735.0), vec2(1356.0, 681.0));
+    return curve8(y, vec2(1356.0, 681.0), vec2(1484.0, 596.0), vec2(1633.0, 511.0), vec2(1739.0, 447.0),
+                  vec2(1867.0, 383.0), vec2(2000.0, 330.0), vec2(2400.0, 220.0), vec2(3000.0, 120.0));
+}
+// The sunlit face's top edge against the shaded dunes beyond, where the wind lifts spindrift (photo px)
+float sky_y(float x) {
+    return curve8(x, vec2(0.0, 1314.0), vec2(213.0, 1170.0), vec2(426.0, 1037.0), vec2(640.0, 905.0),
+                  vec2(851.0, 782.0), vec2(1064.0, 670.0), vec2(1277.0, 569.0), vec2(1688.0, 378.0));
 }
 
 float hash11(float n) { return fract(sin(n * 127.1) * 43758.5453); }

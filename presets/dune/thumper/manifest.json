@@ -3,7 +3,7 @@
   "id": "thumper",
   "name": "Thumper",
   "author": "Stellio",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "inputs": ["spectrum", "energy", "lookahead:0.15s"],
   "assets": [
     { "slot": 0, "path": "assets/dunes_top.jpg", "wrap": "clamp", "filter": "linear" },

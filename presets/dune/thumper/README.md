@@ -1,7 +1,7 @@
 # Thumper
 
-A Fremen thumper planted on a dune slope in a real desert photo, hammering the sand to the bass. It listens to the
-spectrum only, never a beat grid: a sharp rise in the sub-bass drops the hammer, at most about once a second, so it
+A Fremen-style thumper (a slim stake planted at a lean, a clockwork drum winding a spring that drives a heavy weight) on a rippled dune slope in a real desert photo, seen from the crest about 40 degrees down, hammering the sand to the bass. It listens to the
+spectrum only, never a beat grid: a sharp rise in the low end drops the weight, at most about once a second, so it
 goes "pum, pum, pum" and skips the busy hits. Each strike sends a shock ring over the sand, makes grains hop and
 settle, and throws a low dust puff that drifts downwind.
 
@@ -9,17 +9,17 @@ settle, and throws a low dust puff that drifts downwind.
 
 | band | drives |
 |---|---|
-| sub-bass rise (60-110 Hz, 0.145 s look-ahead) | a strike: rise past an adaptive threshold (mean rise, recent max, slow peak), sharp hits only (pads never strike), at least 0.8 s apart and close to the strike rhythm |
-| bass (against its slow mean) | hammer lift height, strike strength, so ring size and grain hops |
-| mids | a low sheet of drifting sand creeping over the thumper's slope |
-| highs | a veil of sand streaming off the near dune's edge, sparse glints on the sunlit sand, dust density |
+| low-end rise (sub-bass 30-100 Hz plus a kick's body 110-250 Hz, 0.145 s look-ahead) | a strike, landing on the onset: rise past an adaptive threshold (mean rise, recent max, slow peak), sharp hits only (pads never strike), at least 0.8 s apart and close to the strike rhythm |
+| bass (against its slow mean) | hammer lift height, strike strength, so ring size and grain hops; how high the dust rises; the sand round the stake warming |
+| mids | spindrift blown over the sharp crest onto the rippled slope |
+| highs | spindrift off the sunlit face's top edge, glints on the sand round the stake |
 
 ## Passes
 
 | pass | what |
 |---|---|
-| drive | 6x1 feedback state: sub-bass rise detector, scheduled impact, last three strikes and strengths, bass, mids and highs smoothed and against their 5 s means, lift |
-| scene | the photo (two tiles), the ground near the stake re-lit by the ring height field with photo parallax, the ray-marched thumper (stake, anvil, sleeve, hammer, mast) lit by the photo's low sun, its cast shadow and sand mound, the edge veil, the drifting sheet, glints and dust |
+| drive | 6x1 feedback state: low-end rise detector, scheduled impact, last three strikes and strengths, bass, mids and highs smoothed and against their 5 s means, lift |
+| scene | the photo (two tiles), the ground near the stake re-lit by the ring height field with photo parallax, the ray-marched leaning thumper (stake, strike collar, weight, drive spring, clockwork drum with winding crank) lit by the photo's low sun, its cast shadow and sand mound, the spindrift veils, glints and dust |
 | grains | 2,500 instanced glints of grains hopping as the ring front passes |
 
 ## Params
@@ -28,10 +28,9 @@ settle, and throws a low dust puff that drifts downwind.
 |---|---|---|
 | Sand reaction | 1.0 | ring height, grain hop |
 | Dust | 1.0 | dust puff density |
-| Wind-blown sand | 1.0 | the edge veil, the drifting sheet and the glints |
+| Wind-blown sand | 1.0 | the spindrift veils and the glints |
 
 ## Credits
 
-Backdrop: photo by Silas Baisch on Unsplash (Oman), Unsplash License,
-https://unsplash.com/photos/brown-sand-under-blue-sky-during-daytime-CtESCAkBfBU, cropped to 9:16, downscaled
-and lightly sharpened. The thumper is our own design, drawn procedurally.
+Backdrop: photo by 光曦 刘 (Liu Guangxi) on Pexels, Pexels License,
+https://www.pexels.com/photo/sand-dunes-in-desert-landscape-16908874/, cropped to 9:16 and downscaled. The thumper is our own design, drawn procedurally.

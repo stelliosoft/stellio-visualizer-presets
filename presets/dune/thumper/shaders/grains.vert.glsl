@@ -44,7 +44,7 @@ void main() {
     if (alpha <= 0.0) return;
     vec3 w = B + dir * (r + slide) + vec3(0.0, y, 0.0);
     vec2 px = cam_project(w);
-    if (px.y > crest_y(px.x) - 0.5) return;   // behind the near crest
+    if (px.x < crest_x(px.y) + 0.5) return;   // off the thumper's slope
     vec2 suv = photo_to_screen(px_to_puv(px), u_resolution);
     vec2 res = max(u_resolution, vec2(1.0));
     // a grain is far below a pixel at 58 m: draw it as a faint 1 px glint, brighter with the highs
@@ -53,7 +53,7 @@ void main() {
     v_local = a_quad_pos * (rad + 1.0);
     v_rad = rad;
     float lit = 0.75 + 0.5 * hash11(id * 5.3);
-    vec3 c = vec3(0.86, 0.56, 0.36) * lit;
+    vec3 c = vec3(0.95, 0.68, 0.36) * lit;
     float a = alpha * (0.14 + 0.16 * clamp(highs, 0.0, 1.0)) * smoothstep(0.0, 0.01, y + 0.002);
     v_color = vec4(c * a, a);
     gl_Position = vec4(q / res * 2.0 - 1.0, 0.0, 1.0);
