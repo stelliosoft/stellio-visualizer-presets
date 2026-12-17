@@ -98,7 +98,7 @@ vec2 grainLook(uint id, int cls, float seed, vec3 p, vec3 vel, float life, float
     vec2 sT = (uvT - crop.xy) / crop.zw * res;
     if (sH.x < -60.0 || sH.x > res.x + 60.0 || sH.y < -60.0 || sH.y > res.y + 60.0) return vec2(0.0);
 
-    float gsz = clamp(stvis_param(3), 0.5, 2.0);
+    float gsz = clamp(P_GRAIN, 0.5, 2.0);
     float r = GRAIN_W * (0.6 + 2.2 * seed * seed * seed) * gsz * FL / z * pxPerUnit;
     float coc = cls == 3 ? min(2.5 * (res.y / 960.0) * max(1.6 / z - 1.0, 0.0), 3.5) : 0.0;
     float rd = max(max(r, coc), 0.6);

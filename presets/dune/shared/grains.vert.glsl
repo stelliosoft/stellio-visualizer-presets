@@ -50,7 +50,7 @@ void main() {
     vec2 sH = (uvH - crop.xy) / crop.zw * res;
     vec2 sT = (uvT - crop.xy) / crop.zw * res;
 
-    float gsz = clamp(stvis_param(3), 0.5, 2.0);
+    float gsz = clamp(P_GRAIN, 0.5, 2.0);
     float r = GRAIN_W * (0.6 + 2.2 * seed * seed * seed) * gsz * FL / z * (res.y / crop.w);
     float coc = cls == 3 ? min(2.5 * (res.y / 960.0) * max(1.6 / z - 1.0, 0.0), 3.5) : 0.0;
     float rd = max(max(r, coc), 0.6);

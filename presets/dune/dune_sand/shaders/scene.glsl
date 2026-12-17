@@ -4,6 +4,10 @@
 // World maths is in the original photo's uv (3264 x 2448, 4:3, y up). The asset is its 2048 x 2048 crop PHOTO_SUB
 // (origin, size in original uv): the original's sharpest square around the crest, the sky's top 8 % dropped.
 // A pinhole camera CAMH above a ground plane, horizon at photo v = VH.
+// The params the shared passes read: "Grain size" (slot 3) and "Camera drift" (slot 4)
+#define P_GRAIN stvis_param(3)
+#define P_DRIFT stvis_param(4)
+
 const float PHOTO_ASPECT = 1.3333333;
 const vec4 PHOTO_SUB = vec4(0.20496, 0.0, 0.68995, 0.91993);
 const float VH = 0.73;

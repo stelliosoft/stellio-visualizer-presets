@@ -20,7 +20,6 @@ stars twinkle, grains glint and dust lift off the skyline.
 | Wind | base wind speed |
 | Sand density | how many grains are airborne |
 | Sky glow | strength of the sky glow reaction |
-| Grain size | drawn grain size |
 | Camera drift | slow parallax sway of the camera |
 
 ## Files

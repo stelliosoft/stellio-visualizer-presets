@@ -5,6 +5,11 @@
 // The photo (6016 x 3530, uv y up): Great Sand Dunes under a moon, a 30 s exposure, stars in a deep blue sky, rippled
 // sand in front. Asset 0 is its crop PHOTO_SUB at 2048 x 2003; asset 3 the sand under the tall crop at full
 // resolution (DETAIL_SUB). The ground is a plane under a virtual horizon VH above the dunes' skyline.
+// The params the shared passes read: no "Grain size" here (its grains take the moonlit sand's colour, so their size
+// showed nothing), held at its default; "Camera drift" is slot 3
+#define P_GRAIN 1.0
+#define P_DRIFT stvis_param(3)
+
 const float PHOTO_ASPECT = 1.70425;
 const vec4 PHOTO_SUB = vec4(0.29987, 0.0, 0.59990, 1.0);
 const vec4 DETAIL_SUB = vec4(0.43218, 0.0, 0.34043, 0.58017);

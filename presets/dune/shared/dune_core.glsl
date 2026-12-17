@@ -10,9 +10,9 @@ vec4 photoCrop() {
     vec2 o = clamp(focus - 0.5 * size, PHOTO_SUB.xy, PHOTO_SUB.xy + PHOTO_SUB.zw - size);
     return vec4(o, size);
 }
-// The camera's slow sway (param 4 "Camera drift")
+// The camera's slow sway ("Camera drift", P_DRIFT)
 vec3 camPos() {
-    float on = stvis_param(4) > 0.5 ? 1.0 : 0.0;
+    float on = P_DRIFT > 0.5 ? 1.0 : 0.0;
     return vec3(0.018 * sin(u_time * 0.071) * on, CAMH + 0.010 * sin(u_time * 0.053 + 1.3) * on, 0.0);
 }
 // World point -> photo uv
