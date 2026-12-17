@@ -29,7 +29,6 @@ settle, and throws a low dust puff that drifts downwind.
 | Sand reaction | 1.0 | ring height, grain hop |
 | Dust | 1.0 | dust puff density |
 | Wind-blown sand | 1.0 | the edge veil, the drifting sheet and the glints |
-| Debug meter | off | top strip: bass, mids, highs, lift; red on a strike |
 
 ## Credits
 

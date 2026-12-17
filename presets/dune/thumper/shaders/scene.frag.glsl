@@ -8,7 +8,6 @@ out vec4 frag_color;
 float P_SAND() { return stvis_param(0); }
 float P_DUST() { return stvis_param(1); }
 float P_WIND() { return stvis_param(2); }
-float P_DEBUG() { return stvis_param(3); }
 
 vec3 photo_px(vec2 px) {
     px = clamp(px, vec2(0.5), PHOTO_PX - 0.5);
@@ -303,12 +302,5 @@ void main() {
     vec2 vq = v_uv - 0.5;
     col *= 1.0 - 0.22 * dot(vq, vq) * 1.6;
 
-    if (P_DEBUG() > 0.5 && v_uv.y > 0.965) {
-        float x = v_uv.x;
-        float bar = x < 0.25 ? bass : (x < 0.5 ? mids : (x < 0.75 ? highs : s3.y));
-        float fx = fract(x * 4.0);
-        col = fx < bar ? vec3(0.2, 0.9, 0.4) : vec3(0.05);
-        if (t - s0.y < 0.1) col = vec3(1.0, 0.2, 0.1);
-    }
     frag_color = vec4(col, 1.0);
 }

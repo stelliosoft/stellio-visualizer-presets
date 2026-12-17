@@ -12,8 +12,7 @@
   "params": {
     "sand": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Sand reaction" },
     "dust": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Dust" },
-    "wind": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Wind-blown sand" },
-    "debug": { "type": "bool", "default": false, "label": "Debug meter" }
+    "wind": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Wind-blown sand" }
   },
   "targets": {
     "drive": { "format": "rgba32f", "width": 6, "height": 1, "feedback": true, "filter": "nearest" }
