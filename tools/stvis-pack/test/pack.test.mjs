@@ -142,7 +142,7 @@ test('#include splices a file from the preset folder; an error in it maps to tha
   assert.equal(`${missing.diagnostics[0].file}:${missing.diagnostics[0].line}`, `${f}:2`);
 });
 
-test('u_cover_rect reads row 24 of a 25-row frame block on every backend', async () => {
+test('u_cover_rect reads row 24 of a 25-row frame block on GLES, Metal and WGSL', async () => {
   const f = 'shaders/main.frag.glsl';
   const files = readTree(fixture);
   const src = new TextDecoder().decode(files[f]).replace(/\n}\s*$/, '\n    frag_color.rg += u_cover_rect.xy * 0.001;\n}\n');
