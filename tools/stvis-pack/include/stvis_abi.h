@@ -86,6 +86,14 @@ typedef struct StvisWasmContext {
     uint32_t index_ptr;        /* 420: WASM linear-memory offset -> uint32_t[] */
 } StvisWasmContext;
 
+#if defined(__wasm__) && !defined(__EMSCRIPTEN__)
+/* update.wasm's three exports, exactly so: every host refuses another signature with E_WASM_ABI
+ * (stvis_wasm_check_exports), and a preset's update.c that defines one differently does not compile. */
+uint32_t stvis_get_context_ptr(void);       /* the StvisWasmContext's linear-memory offset, abi_version and ctx_size set */
+void stvis_init(uint32_t seed, uint32_t ctx_ptr); /* once after instantiation */
+void stvis_update(uint32_t ctx_ptr);        /* once a frame, before the GPU passes */
+#endif
+
 /* 32 bytes per particle instance */
 typedef struct ParticleInstance {
     float x, y, size, aux;     /* location 1: vec4 a_inst_0 */
@@ -145,7 +153,8 @@ typedef struct StvisFrameBlock {
     float u_beat_confidence;      /* 372..375: 1 for one the look-ahead holds, the grid's lock for a guess; 0, none */
     float _pad_beat[2];           /* 376..383 */
     float u_cover_rect[4];        /* 384..399: the player's cover in the surface, normalized (x, y, w, h), top-left
-                                   * origin as u_viewport_rect; (0, 0, 1, 1) where the surface is the cover or none shows;
+                                   * origin as u_viewport_rect, past 0..1 where the cover runs past the surface;
+                                   * (0, 0, 1, 1) where none shows;
                                    * an older host sends 24 rows: 0 on GL, stray bytes on Metal */
 } StvisFrameBlock;
 

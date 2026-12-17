@@ -111,6 +111,17 @@ test('a C error maps to update.c line and column', async () => {
   assert.ok(d.col > 0);
 });
 
+test('an export of another signature than stvis_abi.h declares fails at its update.c line', async () => {
+  const files = readTree(fixture);
+  const src = dec.decode(files['update.c']).replace('void stvis_update(uint32_t p) {', 'void stvis_update(uint32_t p, uint32_t q) {');
+  const line = src.split('\n').findIndex(l => l.startsWith('void stvis_update(')) + 1;
+  const e = await errorOf({ 'update.c': enc.encode(src) });
+  assert.equal(e.code, 'E_WASM_ABI');
+  const d = e.diagnostics.find(x => x.severity === 'error');
+  assert.equal(`${d.file}:${d.line}`, `update.c:${line}`);
+  assert.match(d.message, /conflicting types for 'stvis_update'/);
+});
+
 test('pasted Shadertoy code gets hints', async () => {
   const toy = 'void mainImage(out vec4 fragColor, in vec2 fragCoord) {\n  fragColor = vec4(sin(iTime), 0.0, 0.0, 1.0);\n}\n';
   const e = await errorOf({ 'shaders/main.frag.glsl': toy });
