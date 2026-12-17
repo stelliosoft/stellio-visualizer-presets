@@ -1,0 +1,175 @@
+{
+  "format": "stvis/1",
+  "id": "oscilloscope",
+  "name": "Oscilloscope",
+  "author": "Stellio",
+  "version": "1.0.0",
+  "inputs": [
+    "waveform",
+    "spectrum",
+    "energy",
+    "history:0.05s"
+  ],
+  "params": {
+    "persistence": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 2.5,
+      "label": "Persistence"
+    },
+    "glow": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "label": "Glow"
+    },
+    "graticule": {
+      "type": "bool",
+      "default": true,
+      "label": "Graticule"
+    }
+  },
+  "modulators": {
+    "bass_s": {
+      "smooth": "bass",
+      "tau": 0.12
+    },
+    "treble_s": {
+      "smooth": "treble",
+      "tau": 0.08
+    },
+    "energy_s": {
+      "smooth": "energy",
+      "tau": 0.2
+    }
+  },
+  "targets": {
+    "score": {
+      "format": "rgba16f",
+      "width": 80,
+      "height": 1,
+      "filter": "nearest"
+    },
+    "info": {
+      "format": "rgba16f",
+      "width": 48,
+      "height": 1,
+      "feedback": true,
+      "filter": "nearest"
+    },
+    "trace": {
+      "format": "rgba16f",
+      "width": 1024,
+      "height": 1,
+      "filter": "linear",
+      "feedback": true
+    },
+    "span": {
+      "format": "rgba16f",
+      "width": 1024,
+      "height": 1,
+      "filter": "linear"
+    },
+    "phos": {
+      "format": "rgba16f",
+      "scale": 0.5,
+      "feedback": true
+    },
+    "glow_a": {
+      "format": "rgba16f",
+      "scale": 0.25
+    },
+    "glow_b": {
+      "format": "rgba16f",
+      "scale": 0.25
+    }
+  },
+  "passes": [
+    {
+      "id": "score",
+      "geometry": "fullscreen",
+      "shader": "score",
+      "target": "score",
+      "reads": [
+        "info:prev",
+        "audio"
+      ]
+    },
+    {
+      "id": "info",
+      "geometry": "fullscreen",
+      "shader": "info",
+      "target": "info",
+      "reads": [
+        "info:prev",
+        "score",
+        "audio"
+      ]
+    },
+    {
+      "id": "trace",
+      "geometry": "fullscreen",
+      "shader": "trace",
+      "target": "trace",
+      "reads": [
+        "trace:prev",
+        "info",
+        "audio"
+      ]
+    },
+    {
+      "id": "span",
+      "geometry": "fullscreen",
+      "shader": "span",
+      "target": "span",
+      "reads": [
+        "trace"
+      ]
+    },
+    {
+      "id": "phos",
+      "geometry": "fullscreen",
+      "shader": "phos",
+      "target": "phos",
+      "reads": [
+        "phos:prev",
+        "span",
+        "info"
+      ]
+    },
+    {
+      "id": "glow_h",
+      "geometry": "fullscreen",
+      "shader": "blur_h",
+      "target": "glow_a",
+      "optional": true,
+      "reads": [
+        "phos"
+      ]
+    },
+    {
+      "id": "glow_v",
+      "geometry": "fullscreen",
+      "shader": "blur_v",
+      "target": "glow_b",
+      "optional": true,
+      "reads": [
+        "glow_a"
+      ]
+    },
+    {
+      "id": "composite",
+      "geometry": "fullscreen",
+      "shader": "composite",
+      "target": "screen",
+      "reads": [
+        "phos",
+        "glow_b",
+        "span",
+        "info"
+      ]
+    }
+  ]
+}

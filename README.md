@@ -23,6 +23,7 @@ Timeless spectrum visualizers, driven by the spectrum only.
 |---|---|---|
 | [`spectrum_bars`](presets/classic/spectrum_bars) | Spectrum Analyzer | LED bar analyser with gravity peak caps; per-bar state (height, cap, cap age, slow dB, auto-gain) in a 65x1 `rgba16f` feedback target; 32 or 64 bars from the screen's aspect; shared GLSL by `#include` |
 | [`spectrum_ring`](presets/classic/spectrum_ring) | Spectrum Ring | mirrored circular spectrum around the `cover`, per-bar caps and auto-gain in a 65x1 feedback target, a dB tilt so the highs read; cheaper per-pixel path at `u_quality` 2+ |
+| [`oscilloscope`](presets/classic/oscilloscope) | Oscilloscope | P31 phosphor scope of the `waveform`: sweep locked by correlation with the last frame (1-row targets), a half-resolution phosphor feedback target, a separable quarter-resolution glow; 8 passes |
 
 ## Preset Layout
 
