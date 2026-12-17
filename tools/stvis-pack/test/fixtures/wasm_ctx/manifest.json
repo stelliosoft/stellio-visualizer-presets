@@ -1,0 +1,29 @@
+{
+  "format": "stvis/1",
+  "id": "wasm_ctx",
+  "name": "Fixture: WASM context",
+  "author": "Stellio",
+  "version": "0.0.1",
+  "inputs": [
+    "spectrum",
+    "waveform",
+    "energy",
+    "history:2s",
+    "lookahead:0.15s"
+  ],
+  "passes": [
+    {
+      "id": "main",
+      "geometry": "fullscreen",
+      "shader": "main",
+      "target": "screen",
+      "reads": [
+        "audio"
+      ]
+    }
+  ],
+  "wasm": {
+    "path": "update.wasm",
+    "memory_kb": 128
+  }
+}

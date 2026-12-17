@@ -1,33 +1,25 @@
 # Stellio Visualizer Presets (`stvis/1`)
 
-Official source repository for Stellio's 9 built-in `.stvis` music visualizer presets. Each folder under [`presets/`](presets/) is a standalone `stvis/1` preset source tree (`manifest.json`, GLSL 450 shaders, optional `update.c` WASM module, and optional texture assets) that also serves as a worked example of the `stvis/1` engine.
+Official source repository for Stellio's built-in `.stvis` music visualizer presets, in two packs: **Dune** and **Classic**. Each folder under [`presets/<pack>/`](presets/) is a standalone `stvis/1` preset source tree (`manifest.json`, GLSL 450 shaders, optional `update.c` WASM module, and optional texture assets) that also serves as a worked example of the `stvis/1` engine.
 
 One `.stvis` runs unchanged on Android (OpenGL ES 3; compute needs 3.1+), iOS and macOS (Metal), and the Browser Studio (WebGPU, Chrome only). A preset with `"requires": ["compute"]` fails with `E_GPU_UNSUPPORTED` on a GPU without compute; there is no fallback.
 
-## Official Presets
+## Packs
+
+### Dune ([`presets/dune`](presets/dune))
 
 | Preset | Name | Engine features demonstrated |
 |---|---|---|
-| [`classic_waveform`](presets/classic_waveform) | Classic Reactive Waveform | Zero-WASM declarative `modulators` (`attack`/`release`, `smooth`, `integrate`), `history`/`lookahead` audio ring sampling, `scene:prev` feedback, user `params` (`smoothness`, `wave_color`, `bloom`, `show_grid`) |
-| [`luminous_particles`](presets/luminous_particles) | Luminous 3D Particles | `update.c` (WAMR `wasm32`) driving up to 4,096 `instanced_quad` particles, `scene:prev` trail decay feedback, track/theme palette modes, optional separable bloom |
-| [`galactic_ride`](presets/galactic_ride) | Galactic Ride | Custom image asset (`asset:0` cockpit overlay with cover-fit sampling), procedural space highway shader, WASM-driven instanced warp stars |
-| [`dark_forest`](presets/dark_forest) | Dark Forest Fly-Through | 3D SDF raymarching forest scene combined with 420 WASM-driven additive `instanced_quad` fireflies and audio-reactive compositing |
-| [`fractal_molecules`](presets/fractal_molecules) | Fractal Molecules Deep-Zoom | 3D SDF fractal deep-zoom raymarching at scaled HDR resolution (`scale: 0.45`) with `scene:prev` temporal feedback and WASM-driven modulation |
-| [`galactic_journey`](presets/galactic_journey) | Galactic Journey | Multi-pass warp tunnel, 1,600 WASM-driven `instanced_quad` stars, and an additive audio-reactive HUD (`lookahead:0.15s`, spectrum + waveform) |
-| [`cover_shatter`](presets/cover_shatter) | Cover Art Shatter | Dynamic 1,000-shard 3D `mesh` (`depth: true`, `depth_test: true`, 3,036 vertices in `update.c`) textured with playing track `cover` art, plus 512 additive `instanced_quad` sparks |
-| [`fire_lyrics`](presets/fire_lyrics) | Ember Lyrics | Synced `lyrics` texture (`u_lyrics_tex`, `u_has_lyrics`, `u_lyric_progress`) with turbulent FBM flames rising directly off the letters, volumetric fire curtain fallback, 1,200 WASM-driven `instanced_quad` ember sparks, and live `params` (`fire_intensity`, `flame_palette`, `ember_density`) |
-| [`pulse_nebula`](presets/pulse_nebula) | Pulse Nebula | Compute demo: 262,144 particles simulated in a compute pass (`requires: ["compute"]`, `buffers`, `threads`) and drawn by GPU instancing (`instance_buffer`), `scene:prev` trails, optional bloom |
+| [`dune_sand`](presets/dune/dune_sand) | Dune Sand | 393,216 compute-simulated sand grains over a CC0 dune photo (`asset:0`), kicks make grains hop (`u_beat_impulse`), a 1x1 feedback `drive` pass for gusts, grains thinned per quality tier (`u_quality`) |
 
-[`examples/`](examples/) holds presets that are not built in:
+### Classic ([`presets/classic`](presets/classic))
 
-| Folder | Name | Shows |
-| --- | --- | --- |
-| [`dune_sand`](examples/dune_sand) | Dune Sand | 393,216 compute-simulated sand grains over a CC0 dune photo (`asset:0`), kicks make grains hop (`u_beat_impulse`), a 1x1 feedback `drive` pass for gusts |
+Timeless spectrum visualizers; coming soon.
 
 ## Preset Layout
 
 ```text
-presets/<id>/
+presets/<pack>/<id>/
 ├── manifest.json            # stvis/1 manifest (inputs, requires, params, modulators/wasm, buffers, targets, passes)
 ├── update.c                 # Optional: pure C99 (-nostdlib) compiled to wasm32
 ├── shaders/
@@ -45,7 +37,7 @@ presets/<id>/
 ```sh
 git clone https://github.com/stelliosoft/stellio-visualizer-presets.git
 cd stellio-visualizer-presets && npm ci
-npx stvis-pack build presets/classic_waveform -o classic_waveform.stvis
+npx stvis-pack build presets/dune/dune_sand -o dune_sand.stvis
 npx stvis-pack build ./my_preset --watch
 ```
 
@@ -56,7 +48,7 @@ npx stvis-pack build ./my_preset --watch
 
 The Browser Studio runs this same packer in the page and writes byte-identical files: **Open folder** (Chrome or Edge) rebuilds and renders on each save and adds the first frames' fps, GPU time and `frame.png` to the status; **Remix** opens any preset's `src/`; **New** starts from a template.
 
-`npm test` packs the 9 presets and checks every entry's hash against `tools/stvis-pack/test/expected.json` (`UPDATE_EXPECTED=1 npm test` after an intended change).
+`npm test` packs every preset and checks every entry's hash against `tools/stvis-pack/test/expected.json` (`UPDATE_EXPECTED=1 npm test` after an intended change).
 
 ### Rebuilding all built-in presets (Stellio contributors)
 
