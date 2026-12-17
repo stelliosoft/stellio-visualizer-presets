@@ -1,0 +1,163 @@
+{
+  "format": "stvis/1",
+  "id": "dune_sand_night",
+  "name": "Dune Sand Night",
+  "author": "Stellio",
+  "version": "1.0.0",
+  "requires": [
+    "compute"
+  ],
+  "inputs": [
+    "spectrum",
+    "energy",
+    "history:0.5s"
+  ],
+  "assets": [
+    {
+      "slot": 0,
+      "path": "assets/night_dunes.jpg",
+      "wrap": "clamp",
+      "filter": "linear"
+    },
+    {
+      "slot": 1,
+      "path": "assets/terrain_a.png",
+      "wrap": "clamp",
+      "filter": "linear"
+    },
+    {
+      "slot": 2,
+      "path": "assets/terrain_b.png",
+      "wrap": "clamp",
+      "filter": "nearest"
+    }
+  ],
+  "params": {
+    "wind": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 2.0,
+      "label": "Wind"
+    },
+    "density": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 1.0,
+      "label": "Sand density"
+    },
+    "glow": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "label": "Sky glow"
+    },
+    "grain": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.5,
+      "max": 2.0,
+      "label": "Grain size"
+    },
+    "drift": {
+      "type": "bool",
+      "default": true,
+      "label": "Camera drift"
+    }
+  },
+  "modulators": {
+    "flow": {
+      "integrate": "energy",
+      "speed": 1.4,
+      "base": 0.35
+    },
+    "air": {
+      "smooth": "energy",
+      "tau": 1.5
+    }
+  },
+  "buffers": {
+    "grains": {
+      "count": 393216,
+      "stride": 32
+    }
+  },
+  "targets": {
+    "drive": {
+      "format": "rgba16f",
+      "width": 3,
+      "height": 1,
+      "feedback": true,
+      "filter": "nearest"
+    },
+    "dust": {
+      "format": "rgba16f",
+      "scale": 0.125
+    }
+  },
+  "passes": [
+    {
+      "id": "drive",
+      "geometry": "fullscreen",
+      "shader": "drive",
+      "target": "drive",
+      "reads": [
+        "drive:prev",
+        "audio"
+      ]
+    },
+    {
+      "id": "simulate",
+      "compute": "simulate",
+      "threads": 393216,
+      "buffers": [
+        "grains"
+      ],
+      "reads": [
+        "asset:0",
+        "asset:1",
+        "asset:2",
+        "drive"
+      ]
+    },
+    {
+      "id": "dust",
+      "geometry": "instanced_quad",
+      "shader": "dust",
+      "target": "dust",
+      "blend": "additive",
+      "instances": 131072,
+      "instance_buffer": "grains",
+      "reads": [
+        "drive"
+      ]
+    },
+    {
+      "id": "composite",
+      "geometry": "fullscreen",
+      "shader": "composite",
+      "target": "screen",
+      "reads": [
+        "asset:0",
+        "asset:1",
+        "asset:2",
+        "dust",
+        "drive"
+      ]
+    },
+    {
+      "id": "grains",
+      "geometry": "instanced_quad",
+      "shader": "grains",
+      "target": "screen",
+      "clear": false,
+      "blend": "premultiplied",
+      "instance_buffer": "grains",
+      "reads": [
+        "drive"
+      ]
+    }
+  ]
+}
