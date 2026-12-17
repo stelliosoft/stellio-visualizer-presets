@@ -4,7 +4,8 @@
 //          g  voice: the vocal band (300 Hz - 3 kHz), attack 60 ms, release 0.5 s: the letters glow and breathe
 //          b  bass (20 - 150 Hz), attack 0.1 s, release 0.9 s: the sand drift under the text
 //          a  highs (4 - 14 kHz), attack 30 ms, release 0.3 s: fine dust lifting off the letters, glints
-// texel 1  the three bands' slow peaks (g voice, b bass, a highs)
+// texel 1  r  a line is shown: 0..1, in over 0.15 s, out over 0.4 s (the dusk band under the text)
+//          gba the three bands' slow peaks (g voice, b bass, a highs)
 in vec2 v_uv;
 out vec4 frag_color;
 
@@ -22,14 +23,15 @@ void main() {
     vec4 p0 = stvis_fetch(u_pass_0, ivec2(0, 0));
     vec4 p1 = stvis_fetch(u_pass_0, ivec2(1, 0));
     if (u_frame < 1.0 || !(p0.r < 1000.0 && p0.g < 10.0 && p0.b < 10.0 && p0.a < 10.0)) p0 = vec4(99.0, 0.0, 0.0, 0.0);
-    if (u_frame < 1.0 || !(p1.g < 10.0 && p1.b < 10.0 && p1.a < 10.0)) p1 = vec4(0.0, 0.1, 0.15, 0.05);
+    if (u_frame < 1.0 || !(p1.r < 10.0 && p1.g < 10.0 && p1.b < 10.0 && p1.a < 10.0)) p1 = vec4(0.0, 0.1, 0.15, 0.05);
     float dt = clamp(u_dt, 0.001, 0.05);
 
-    float change = 0.0;
-    for (int y = 0; y < 16; y++) {
-        for (int x = 0; x < 64; x++) change = max(change, stvis_fetch(u_pass_1, ivec2(x, y)).r);
+    vec2 change = vec2(0.0);   // x the change, y the text
+    for (int y = 0; y < 2; y++) {
+        for (int x = 0; x < 8; x++) change = max(change, stvis_fetch(u_pass_1, ivec2(x, y)).rg);
     }
-    float age = change > 0.2 ? 0.0 : min(p0.r + dt, 99.0);
+    float shown = follow(p1.r, step(0.3, change.y), dt, 0.15, 0.4);
+    float age = change.x > 0.2 ? 0.0 : min(p0.r + dt, 99.0);
 
     // log bins: x = log(f / 20 Hz) / log(1000)
     float on = clamp(u_is_playing, 0.0, 1.0);
@@ -44,5 +46,5 @@ void main() {
     float bass = follow(p0.b, goal.y, dt, 0.1, 0.9);
     float highs = follow(p0.a, goal.z, dt, 0.03, 0.3);
 
-    frag_color = gl_FragCoord.x < 1.0 ? vec4(age, voice, bass, highs) : vec4(0.0, peak);
+    frag_color = gl_FragCoord.x < 1.0 ? vec4(age, voice, bass, highs) : vec4(shown, peak);
 }
