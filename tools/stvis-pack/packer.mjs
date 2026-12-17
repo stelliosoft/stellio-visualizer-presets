@@ -503,6 +503,7 @@ export function createPacker(deps) {
         for (const [stg, outStg] of [['vertex', 'vert'], ['fragment', 'frag']]) {
           let code = out[`${shd}_prog_${lang}_${stg}${SHDC_SUFFIX[lang]}`];
           if (lang === 'metal_macos') code = normalizeMslSlots(code, stg === 'vertex' ? VS_TEX_SLOTS : CANONICAL_TEX_SLOTS);
+          if (code === undefined) fail('E_SHADER_COMPILE', `sokol-shdc wrote no ${lang} ${stg} shader for ${shd}`, fsFile);
           stage[`shaders/${shd}.${ext}.${outStg}`] = typeof code === 'string' ? enc.encode(code) : code;
         }
       }
@@ -516,6 +517,7 @@ export function createPacker(deps) {
       for (const [lang, ext] of [...COMPUTE_LANGS, ...SPIRV_LANGS]) {
         let code = out[`${shd}_prog_${lang}_compute${SHDC_SUFFIX[lang]}`];
         if (lang === 'metal_macos') code = normalizeMslSlots(code, CANONICAL_TEX_SLOTS);
+        if (code === undefined) fail('E_SHADER_COMPILE', `sokol-shdc wrote no ${lang} compute shader for ${shd}`, csFile);
         stage[`shaders/${shd}.${ext}.comp`] = typeof code === 'string' ? enc.encode(code) : code;
       }
     }
