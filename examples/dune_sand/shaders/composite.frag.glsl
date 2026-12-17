@@ -70,7 +70,7 @@ void main() {
     puv.y += gnd * FL * (cam.y - 1.0) / zg;
     // Heat shimmer over the far dunes and the horizon
     float band = exp(-pow((uv.y - (VH - 0.012)) / 0.03, 2.0));
-    puv += band * 0.0011 * vec2(sin(uv.y * 900.0 + u_time * 7.0 + 3.0 * sin(uv.x * 40.0)), 0.4 * sin(uv.x * 300.0 - u_time * 5.0));
+    if (u_quality < 1.5) puv += band * 0.0011 * vec2(sin(uv.y * 900.0 + u_time * 7.0 + 3.0 * sin(uv.x * 40.0)), 0.4 * sin(uv.x * 300.0 - u_time * 5.0));
 
     vec3 photo = stvis_sample_image(u_asset_0, clamp((puv - PHOTO_SUB.xy) / PHOTO_SUB.zw, vec2(0.0), vec2(1.0))).rgb;
     vec3 col = pow(max(photo, vec3(0.0)), vec3(2.2));
@@ -87,8 +87,9 @@ void main() {
 
     // Blowing-sand sheet: streamers racing over the ground in the gusts, thicker near the lit crest
     vec2 sq = vec2((wp.x + flow * 1.6) * 0.55, wp.z * 2.2 + 0.35 * sin(wp.x * 0.7 + flow * 0.3));
-    float st = smoothstep(0.38, 0.78, 0.65 * vnoise(sq) + 0.35 * vnoise(sq * 2.3 + 7.1));
-    float fine = vnoise(vec2((wp.x + flow * 3.0) * 6.0, wp.z * 14.0));
+    bool cheap = u_quality > 1.5;   // low tiers: one noise octave, no fine streaks, no glitter
+    float st = smoothstep(0.38, 0.78, cheap ? vnoise(sq) : 0.65 * vnoise(sq) + 0.35 * vnoise(sq * 2.3 + 7.1));
+    float fine = cheap ? 0.6 : vnoise(vec2((wp.x + flow * 3.0) * 6.0, wp.z * 14.0));
     float sheet = st * (0.25 + 0.75 * fine) * gnd * smoothstep(60.0, 3.0, zw);
     float sheetAmt = (0.02 + 0.08 * gust + 0.03 * kick) * (0.4 + 0.6 * litMask);
     // lit sand gets brighter where grains catch the sun; shade stays shade
@@ -100,11 +101,13 @@ void main() {
     col *= 1.0 + litMask * smoothstep(9.0, 1.5, zw) * kick * (0.10 + 0.20 * bassNow) * (rip * rip - 0.4);
 
     // Quartz glitter on the lit sand: sparse pixels that twinkle, more with the treble
-    vec2 gp = floor(v_uv * res / 2.0);
-    float gh = hash12(gp + 17.0);
-    float tw = fract(gh * 13.7 + u_time * (0.4 + gh * 1.7));
-    float spark = step(0.992, gh) * pow(tw, 30.0) * litMask * smoothstep(8.0, 2.5, zw);
-    col += vec3(1.0, 0.86, 0.62) * spark * (0.25 + 1.5 * hiss + 1.2 * shimmer);
+    if (!cheap) {
+        vec2 gp = floor(v_uv * res / 2.0);
+        float gh = hash12(gp + 17.0);
+        float tw = fract(gh * 13.7 + u_time * (0.4 + gh * 1.7));
+        float spark = step(0.992, gh) * pow(tw, 30.0) * litMask * smoothstep(8.0, 2.5, zw);
+        col += vec3(1.0, 0.86, 0.62) * spark * (0.25 + 1.5 * hiss + 1.2 * shimmer);
+    }
 
     // The low sun beyond the right edge: warm glow in the sky and air, swelling with energy
     vec2 sp = vec2((uv.x - 1.18) * P, uv.y - (VH + 0.06));

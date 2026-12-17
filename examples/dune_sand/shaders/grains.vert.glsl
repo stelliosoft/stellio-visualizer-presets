@@ -63,7 +63,7 @@ void main() {
     vec2 res = max(u_resolution, vec2(1.0));
     float z = max(p.z - cam.z, 0.05);
     vec2 uvH = vec2(0.5 + FL * (p.x - cam.x) / (z * photoAspect()), VH + FL * (p.y - cam.y) / z);
-    vec3 pt = p - a_inst_1.xyz * SHUTTER;
+    vec3 pt = p - a_inst_1.xyz * SHUTTER * (0.3 + 0.7 * fract(seed * 7.13));   // as simulate.comp.glsl
     float zt = max(pt.z - cam.z, 0.05);
     vec2 uvT = vec2(0.5 + FL * (pt.x - cam.x) / (zt * photoAspect()), VH + FL * (pt.y - cam.y) / zt);
     vec2 sH = (uvH - crop.xy) / crop.zw * res;
@@ -84,5 +84,7 @@ void main() {
     v_local = vec3(a_quad_pos.x * (halfL + rd + 1.0), a_quad_pos.y * (rd + 1.0), halfL);
     v_rad = rd;
     vec3 sun = vec3(1.0, 0.80, 0.60);   // the low sun's tint, display-encoded
-    v_color = vec4(min(albedo(uint(gl_InstanceIndex)) * sun * light, vec3(1.0)) * alpha, alpha);
+    vec3 gc = min(albedo(uint(gl_InstanceIndex)) * sun * light, vec3(1.0));
+    gc.g = min(gc.g, 0.86 * gc.r); gc.b = min(gc.b, 0.80 * gc.g);   // shade grains stay brown sand, never olive
+    v_color = vec4(gc * alpha, alpha);
 }

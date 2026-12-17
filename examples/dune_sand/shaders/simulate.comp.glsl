@@ -88,14 +88,22 @@ float vnoise(vec2 p) {
 float streamers(vec3 p) {
     float ph = stvis_mod(0);
     vec2 q = vec2((p.x + ph * 1.6) * 0.55, p.z * 2.2 + 0.35 * sin(p.x * 0.7 + ph * 0.3));
-    float n = 0.65 * vnoise(q) + 0.35 * vnoise(q * 2.3 + 7.1);
+    float n = u_quality > 1.5 ? vnoise(q) : 0.65 * vnoise(q) + 0.35 * vnoise(q * 2.3 + 7.1);
     return smoothstep(0.38, 0.78, n);
+}
+
+// Share of the tier's grains simulated and drawn, by u_quality (0 High .. 3 Minimal): the GPU cost per tier
+float activeCount() {
+    float q = clamp(u_quality, 0.0, 3.0);
+    float k = q < 0.5 ? 1.0 : q < 1.5 ? 0.85 : q < 2.5 ? 0.3 : 0.65;
+    return floor(u_count * k);
 }
 
 vec3 curl(vec3 p, float t) {
     vec3 c = vec3(1.9 * cos(1.9 * p.y + t * 0.61) - 1.7 * cos(1.7 * p.z - t * 0.47),
                   2.3 * cos(2.3 * p.z + t * 0.53) - 1.5 * cos(1.5 * p.x + t * 0.71),
                   1.3 * cos(1.3 * p.x - t * 0.37) - 2.1 * cos(2.1 * p.y + t * 0.43));
+    if (u_quality > 1.5) return c;   // low tiers: one octave
     vec3 q = p * 2.7 + vec3(t * 0.21, -t * 0.17, t * 0.13);
     c += 0.5 * vec3(3.1 * cos(3.1 * q.y) - 2.9 * cos(2.9 * q.z),
                     3.3 * cos(3.3 * q.z) - 2.7 * cos(2.7 * q.x),
@@ -131,7 +139,7 @@ vec2 grainLook(uint id, int cls, float seed, vec3 p, vec3 vel, float life, float
     float pxPerUnit = res.y / crop.w;
     float z = max(p.z - cam.z, 0.05);
     vec2 uvH = vec2(0.5 + FL * (p.x - cam.x) / (z * photoAspect()), VH + FL * (p.y - cam.y) / z);
-    vec3 pt = p - vel * SHUTTER;
+    vec3 pt = p - vel * SHUTTER * (0.3 + 0.7 * fract(seed * 7.13));   // each grain its own streak length (as grains.vert.glsl)
     float zt = max(pt.z - cam.z, 0.05);
     vec2 uvT = vec2(0.5 + FL * (pt.x - cam.x) / (zt * photoAspect()), VH + FL * (pt.y - cam.y) / zt);
     vec2 sH = (uvH - crop.xy) / crop.zw * res;
@@ -174,7 +182,7 @@ vec2 grainLook(uint id, int cls, float seed, vec3 p, vec3 vel, float life, float
     if (cls == 3) a = 0.50;
     a *= smoothstep(0.0, 0.25, life);
     a *= 1.0 - smoothstep(18.0, 60.0, z);
-    a *= sqrt(clamp(786432.0 / max(u_count, 1.0), 1.0, 5.0));   // lower tiers draw fewer grains: each one counts more
+    a *= sqrt(clamp(393216.0 / max(activeCount(), 1.0), 1.0, 8.0));   // lower tiers draw fewer grains: each one counts more
     a = clamp(a * cover * streakK, 0.0, 1.0);
     if (a < A_MIN) a = A_MIN * clamp((a / A_MIN - h01(id, 13u)) / 0.15 + 0.5, 0.0, 1.0);
     if (a < 1.0 / 255.0) return vec2(0.0);
@@ -187,9 +195,16 @@ void main() {
     uint id = stvis_thread_id;
     if (float(id) >= u_count) return;
     Grain g = grains[id];
+    // Low tiers simulate only the first part of the tier's grains (each drawn grain then counts more, see
+    // grainLook); the rest go invisible once and stay idle
+    float activeN = activeCount();
+    if (float(id) >= activeN) {
+        if ((uint(max(g.vel.w, 0.0)) & 0xFF00u) != 0u) grains[id].vel.w = 0.0;
+        return;
+    }
     float dt = clamp(u_dt, 1.0 / 240.0, 1.0 / 30.0);
     float t = u_time;
-    float f = (float(id) + 0.5) / max(u_count, 1.0);
+    float f = (float(id) + 0.5) / max(activeN, 1.0);
     int cls = 2;
     if (f < 0.45) cls = 0;
     else if (f < 0.70) cls = 1;

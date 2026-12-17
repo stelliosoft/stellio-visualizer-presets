@@ -22,7 +22,7 @@ One `.stvis` runs unchanged on Android (OpenGL ES 3; compute needs 3.1+), iOS an
 
 | Folder | Name | Shows |
 | --- | --- | --- |
-| [`dune_sand`](examples/dune_sand) | Dune Sand | 786,432 compute-simulated sand grains over a CC0 dune photo (`asset:0`), kicks make grains hop (`u_beat_impulse`), a 1x1 feedback `drive` pass for gusts |
+| [`dune_sand`](examples/dune_sand) | Dune Sand | 393,216 compute-simulated sand grains over a CC0 dune photo (`asset:0`), kicks make grains hop (`u_beat_impulse`), a 1x1 feedback `drive` pass for gusts |
 
 ## Preset Layout
 

@@ -37,6 +37,8 @@ void main() {
     v_color = vec3(0.0);
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     if (life <= 0.0 || look < 65536u || cls != 0) return;
+    float thin = u_quality > 1.5 ? 2.0 : 1.0;   // low tiers: every other puff, each twice as bright
+    if (thin > 1.5 && (gl_InstanceIndex & 1) == 1) return;
 
     vec3 cam = camPos();
     vec4 crop = photoCrop();
@@ -62,6 +64,6 @@ void main() {
     float lit = smoothstep(-0.12, 0.01, p.y);
     float fade = smoothstep(0.0, 0.5, life);
     // energy-conserving splat: the haze brightness does not depend on puff size or on the tier's count
-    float norm = 131072.0 / max(u_count, 1.0);
+    float norm = thin * 131072.0 / max(u_count, 1.0);
     v_color = vec3(1.0, 0.56, 0.26) * 0.007 / (rad * rad + 2.0) * norm * lit * fade;
 }

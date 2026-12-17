@@ -1,7 +1,7 @@
 # Dune Sand
 
 Wind-blown sand over a real dune photo. Music drives the wind: bass is the gust strength, each kick makes resting grains hop and
-throws a burst of sand off the crest. 786,432 grains simulated by a GPU compute pass and drawn with GPU instancing.
+throws a burst of sand off the crest. 393,216 grains simulated by a GPU compute pass and drawn with GPU instancing; the quality tier (`u_quality`) thins them on slower phones.
 
 ## What you see
 
@@ -24,7 +24,7 @@ throws a burst of sand off the crest. 786,432 grains simulated by a GPU compute 
 
 ## Passes
 
-`drive` (1x1 feedback: auto-gained bass gust, onset kick, treble) -> `simulate` (compute, 786,432 threads) ->
+`drive` (1x1 feedback: auto-gained bass gust, onset kick, treble) -> `simulate` (compute, 393,216 threads) ->
 `dust` (quarter-res haze splats from the first 131,072 grains) -> `composite` (photo, light, haze) -> `grains`
 (instanced capsules, premultiplied, onto the screen). VRAM ~44 MB in the Studio.
 
