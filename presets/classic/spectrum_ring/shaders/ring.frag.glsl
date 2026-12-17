@@ -65,14 +65,6 @@ void main() {
         col = mix(col, bc * 1.7, cap);   // the bar's own colour, brighter
         col += bc * exp(-max(d.x, 0.0) / glowR) * 0.03 * (0.3 + lvl);
     }
-    // the base circle and the cover inside it
-    float rc = r0 - hw - 5.0;
-    col += vec3(0.50, 0.45, 0.70) * 0.20 * clamp(1.0 - abs(r - rc - 0.5), 0.0, 1.0);
-    if (u_has_cover > 0.5 && r < rc) {
-        vec2 cuv = p / (rc * 2.0) + 0.5;
-        vec3 c = pow(max(stvis_sample_image(u_cover_tex, cuv).rgb, vec3(0.0)), vec3(2.2));
-        col = mix(col, c * 0.9, clamp(rc - r - 0.5, 0.0, 1.0));
-    }
 
     col = col / (1.0 + col * 0.35);   // soft shoulder
     frag_color = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);

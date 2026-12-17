@@ -3,14 +3,13 @@
   "id": "spectrum_ring",
   "name": "Spectrum Ring",
   "author": "Stellio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "inputs": ["spectrum", "energy", "history:0.1s"],
-  "optional_inputs": ["cover"],
   "targets": {
     "spec": { "format": "rgba16f", "width": 65, "height": 1, "feedback": true, "filter": "nearest" }
   },
   "passes": [
     { "id": "analyze", "geometry": "fullscreen", "shader": "analyze", "target": "spec", "reads": ["spec:prev", "audio"] },
-    { "id": "ring", "geometry": "fullscreen", "shader": "ring", "target": "screen", "reads": ["spec", "cover"] }
+    { "id": "ring", "geometry": "fullscreen", "shader": "ring", "target": "screen", "reads": ["spec"] }
   ]
 }

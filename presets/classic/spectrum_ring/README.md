@@ -1,6 +1,6 @@
 # Spectrum Ring
 
-A mirrored circular spectrum around the track's cover: bars radiate from the cover's edge, the lows at the bottom and
+A mirrored circular spectrum around an empty centre: bars radiate from a circle, the lows at the bottom and
 the highs at the top on both sides, coloured from cyan through violet to pink, each with a solid peak cap in its own
 colour. It listens to the spectrum only, never the beat.
 
@@ -17,4 +17,4 @@ colour. It listens to the spectrum only, never the beat.
 | pass | what |
 |---|---|
 | `analyze` | a 65x1 `rgba16f` feedback target (`spec:prev`): the bar levels, caps and gain from the spectrum |
-| `ring` | the cover, the ring of bars and their glow; at `u_quality` 2 and up each pixel draws its own bar only |
+| `ring` | the ring of bars and their glow; at `u_quality` 2 and up each pixel draws its own bar only |
