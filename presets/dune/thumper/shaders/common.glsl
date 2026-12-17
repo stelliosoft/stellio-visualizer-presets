@@ -129,3 +129,17 @@ float ring_height_one(float r, float a, float s) {
     float sink = -0.035 * s * exp(-r * r / 0.08) * exp(-a / 0.25) * smoothstep(0.0, 0.03, a);
     return amp * prof + sink;
 }
+
+// total height the strikes and the hum raise at r (m from the stake)
+float sand_height(float r, vec4 s0, vec4 s1, vec4 s2, float mids, float t) {
+    float h = ring_height_one(r, t - s0.y, s0.w) + ring_height_one(r, t - s0.z, s1.x) + ring_height_one(r, t - s2.y, s2.x);
+    // the hum: the mids keep a fine standing ripple trembling round the stake, never a jolt
+    h += 0.007 * mids * sin(r * 16.0 - t * 5.0) * exp(-r / 1.3) * smoothstep(0.15, 0.5, r);
+    return h * stvis_param(0);
+}
+
+// The scene reads the sand's profile from the ring pass: sand_height and its slope at RING_N radii, RING_DR apart
+const int RING_N = 4096;
+const float RING_DR = 9.0 / 4095.0;
+const float RING_E = 0.02;   // m: the slope's half step
+const float MINIMAL_FROM = 2.5;   // u_quality past it: the Minimal tier

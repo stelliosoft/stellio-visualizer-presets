@@ -19,7 +19,8 @@ settle, and throws a low dust puff that drifts downwind.
 | pass | what |
 |---|---|
 | drive | 6x1 feedback state: low-end rise detector, scheduled impact, last three strikes and strengths, bass, mids and highs smoothed and against their 5 s means, lift |
-| scene | the photo (two tiles), the ground near the stake re-lit by the ring height field with photo parallax, the ray-marched leaning thumper (stake, strike collar, weight, drive spring, clockwork drum with winding crank) lit by the photo's low sun, its cast shadow and sand mound, the spindrift veils, glints and dust |
+| ring | 4096x1: the sand's height and slope against distance from the stake, which the scene reads |
+| scene | the photo (two tiles), the ground near the stake re-lit by the ring height field with photo parallax, the ray-marched leaning thumper (stake, strike collar, weight, drive spring, clockwork drum with winding crank) lit by the photo's low sun, its cast shadow and sand mound, the spindrift veils, glints and dust. At Minimal, no spindrift |
 | grains | 2,500 instanced glints of grains hopping as the ring front passes |
 
 ## Params

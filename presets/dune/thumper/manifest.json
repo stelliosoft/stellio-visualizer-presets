@@ -3,7 +3,7 @@
   "id": "thumper",
   "name": "Thumper",
   "author": "Stellio",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "inputs": ["spectrum", "energy", "lookahead:0.15s"],
   "assets": [
     { "slot": 0, "path": "assets/dunes_top.jpg", "wrap": "clamp", "filter": "linear" },
@@ -15,11 +15,13 @@
     "wind": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Wind-blown sand" }
   },
   "targets": {
-    "drive": { "format": "rgba32f", "width": 6, "height": 1, "feedback": true, "filter": "nearest" }
+    "drive": { "format": "rgba32f", "width": 6, "height": 1, "feedback": true, "filter": "nearest" },
+    "ring": { "format": "rgba32f", "width": 4096, "height": 1, "filter": "nearest" }
   },
   "passes": [
     { "id": "drive", "geometry": "fullscreen", "shader": "drive", "target": "drive", "reads": ["drive:prev", "audio"] },
-    { "id": "scene", "geometry": "fullscreen", "shader": "scene", "target": "screen", "reads": ["asset:0", "asset:1", "drive"] },
+    { "id": "ring", "geometry": "fullscreen", "shader": "ring", "target": "ring", "reads": ["drive"] },
+    { "id": "scene", "geometry": "fullscreen", "shader": "scene", "target": "screen", "reads": ["asset:0", "asset:1", "drive", "ring"] },
     { "id": "grains", "geometry": "instanced_quad", "shader": "grains", "target": "screen", "clear": false,
       "blend": "premultiplied", "instances": 2500, "reads": ["drive"] }
   ]

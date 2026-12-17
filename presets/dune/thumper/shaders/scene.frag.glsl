@@ -5,7 +5,6 @@ out vec4 frag_color;
 #include "shaders/common.glsl"
 
 
-float P_SAND() { return stvis_param(0); }
 float P_DUST() { return stvis_param(1); }
 float P_WIND() { return stvis_param(2); }
 
@@ -111,12 +110,13 @@ vec3 thumper_normal(vec3 p, float hy) {
                    + k.yxy * thumper_sd(p + k.yxy * e, hy, m) + k.xxx * thumper_sd(p + k.xxx * e, hy, m));
 }
 
-// total height the strikes and the hum raise at r (m from the stake)
-float sand_height(float r, vec4 s0, vec4 s1, vec4 s2, float mids, float t) {
-    float h = ring_height_one(r, t - s0.y, s0.w) + ring_height_one(r, t - s0.z, s1.x) + ring_height_one(r, t - s2.y, s2.x);
-    // the hum: the mids keep a fine standing ripple trembling round the stake, never a jolt
-    h += 0.007 * mids * sin(r * 16.0 - t * 5.0) * exp(-r / 1.3) * smoothstep(0.15, 0.5, r);
-    return h * P_SAND();
+// (height, slope) at r from the ring pass's profile, linear between its texels
+vec2 ring_lut(float r) {
+    float x = clamp(r / RING_DR, 0.0, float(RING_N - 1));
+    float i = min(floor(x), float(RING_N - 2));
+    vec2 a = stvis_fetch(u_pass_1, ivec2(int(i), 0)).xy;
+    vec2 b = stvis_fetch(u_pass_1, ivec2(int(i) + 1, 0)).xy;
+    return mix(a, b, x - i);
 }
 
 void main() {
@@ -127,6 +127,7 @@ void main() {
     vec4 s5 = stvis_fetch(u_pass_0, ivec2(5, 0));
     float t = u_time;
     float bass = s5.x, mids = s5.y, highs = s5.z;
+    bool minimal = u_quality > MINIMAL_FROM;
 
     vec2 puv = screen_to_photo(v_uv, u_resolution);
     vec2 px = puv_to_px(puv);
@@ -152,19 +153,18 @@ void main() {
     if (behind_crest && tg > 0.0 && r < 8.8) {
         // the ray meets the raised sand (ring, mound) before the flat slope: step to that surface,
         // so the shadow, the mound and the stake's cut agree; q stays the in-plane position under it
-        float h = sand_height(r, s0, s1, s2, mids, t);
+        float h = ring_lut(r).x;
         float mound = 0.16 * exp(-r * r / 0.08);   // the mound the stake was driven through
         for (int it = 0; it < 2; it++) {
             float Hs = h + mound;
             float ts = (dot(B, N) + Hs) / dot(rd, N);
             q = rd * ts - B - N * Hs;
             r = length(q);
-            h = sand_height(r, s0, s1, s2, mids, t);
+            h = ring_lut(r).x;
             mound = 0.16 * exp(-r * r / 0.08);
         }
         vec3 radial = q / max(r, 1e-4);
-        float e = 0.02;
-        float dh = (sand_height(r + e, s0, s1, s2, mids, t) - sand_height(max(r - e, 0.0), s0, s1, s2, mids, t)) / (2.0 * e);
+        float dh = ring_lut(r).y;
         float dm = -2.0 * r / 0.08 * mound;
         vec3 n = normalize(N - radial * (0.6 * dh + dm));
         float f = (0.45 + max(dot(n, L), 0.0)) / (0.45 + max(dot(N, L), 0.0));   // sun plus the sky's fill
@@ -201,8 +201,9 @@ void main() {
     }
 
     // ---- wind-blown sand: the highs tear spindrift off the big dune's skyline and over the face's crest, carried right ----
+    // (not at Minimal, the floor of a slow GPU)
     float hw = highs * P_WIND();
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < (minimal ? 0 : 2); k++) {
         // k 0: up off the sunlit face's top edge; k 1: over the crest, right onto the rippled slope
         float ab = k == 0 ? sky_y(px.x) - px.y : px.x - crest_x(px.y);
         bool on_edge = k == 0 ? true : (px.y > 640.0 && px.y < 2100.0);
