@@ -1,0 +1,120 @@
+// Sand Cover Shatter: what every pass shares.
+//
+// The cover is a G x G grid of cells, one sand grain each (G * G = 262,144: 2 x 2 grains per texel of the host's
+// 256 px cover). While a cell's grain is home the composite draws the cover itself there, centre-cropped into
+// u_cover_rect exactly as the player draws it; the grain flies only between its release and its landing, and the
+// composite leaves its cell empty for that time. Both read the same timeline (below), so cover and sand never overlap.
+//
+// Units: "cover units" (cu), 1 = the cover's width in px, origin at the cover's bottom-left, y up. A box of aspect
+// A = w / h spans x 0..1, y 0..1 / A.
+//
+// drive (5 x 1, rgba32f), from the spectrum only: drive.frag.glsl.
+
+const uint G = 512u;
+const uint N = 262144u;
+const float GF = 512.0;
+const float NF = 262144.0;
+const float D_RETURN = 1.15;    // seconds a grain of a big shatter takes to fly home
+const float PI = 3.14159265;
+
+uint pcg(uint v) {
+    uint s = v * 747796405u + 2891336453u;
+    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+float h01(uint id, uint salt) { return float(pcg(pcg(id) + salt) >> 8u) * (1.0 / 16777216.0); }
+
+// A bijection of 0..N-1: the tier's first u_count grains are spread over the whole cover, not its bottom rows.
+uint cellOf(uint i) {
+    uint x = i & (N - 1u);
+    x ^= x >> 9u;
+    x = (x * 0x2C1B3C6Du) & (N - 1u);
+    x ^= x >> 7u;
+    x = (x * 0x297A2D39u) & (N - 1u);
+    x ^= x >> 11u;
+    return x;
+}
+
+// The cover in the surface, px, bottom-left origin (x, y, w, h). An old host's row 24 (0 or stray): the whole surface.
+vec4 coverBox(vec2 res) {
+    vec4 r = u_cover_rect;
+    if (!(r.z > 0.0 && r.z <= 8.0 && r.w > 0.0 && r.w <= 8.0)) r = vec4(0.0, 0.0, 1.0, 1.0);
+    return vec4(r.x * res.x, (1.0 - r.y - r.w) * res.y, r.z * res.x, r.w * res.y);
+}
+
+// Cover texture uv (bottom-left) of a box uv: centre-cropped like the player's picture
+vec2 cropUv(vec2 b, float boxAspect) {
+    float ca = u_cover_aspect > 0.01 ? u_cover_aspect : 1.0;
+    vec2 uv = b;
+    if (boxAspect > ca) uv.y = 0.5 + (b.y - 0.5) * (ca / boxAspect);
+    else uv.x = 0.5 + (b.x - 0.5) * (boxAspect / ca);
+    return uv;
+}
+
+// A cell's flight in a big shatter, seconds after it: released at .x, starts home at .y, lands at .z
+vec3 bigTimeline(uvec2 cell, float strength, vec2 epi) {
+    vec2 c = (vec2(cell) + 0.5) / GF;
+    uint id = cell.y * G + cell.x;
+    float h = h01(id, 7u);
+    float release = length(c - epi) * mix(0.3, 0.08, strength) + 0.03 * h;
+    // sand pours back bottom-up, a ragged front
+    float back = mix(1.2, 1.9, strength) + 0.7 * c.y + 0.22 * h + 0.1 * h01(id, 9u);
+    return vec3(release, back, back + D_RETURN);
+}
+float bigEnd(float strength) { return mix(1.2, 1.9, strength) + 0.7 + 0.32 + D_RETURN + 0.05; }
+
+// A gust lifts the cells within R of its epicentre on the cover's edge and lays them back; .x > 1e3: untouched
+const float D_GUST_RETURN = 0.4;
+vec3 gustTimeline(uvec2 cell, float strength, vec2 epi) {
+    vec2 c = (vec2(cell) + 0.5) / GF;
+    uint id = cell.y * G + cell.x;
+    float h = h01(id, 11u);
+    float r = mix(0.1, 0.22, strength);
+    vec2 q = c - epi;
+    float a = atan(q.y, q.x);
+    float ragged = 1.0 + 0.3 * sin(a * 3.0 + epi.x * 17.0) + 0.2 * sin(a * 7.0 + epi.y * 23.0);
+    float d = length(q) / (r * ragged);
+    if (d > 0.55 + 0.45 * h) return vec3(1e4);
+    float release = 0.1 * d + 0.04 * h;
+    float back = 0.14 + 0.12 * d + 0.1 * h01(id, 13u);
+    return vec3(release, back, back + D_GUST_RETURN);
+}
+const float GUST_END = 0.1 + 0.04 + 0.14 + 0.12 + 0.1 + D_GUST_RETURN + 0.05;
+
+// Where a cell's grain is: .kind 0 home, 1 big shatter, 2 gust, 3 shiver (the bass loosens the edge grains);
+// .t seconds since that event (shiver: how far it is lifted, 0..1); .tl its timeline (released at .x, starts home at
+// .y, lands at .z)
+struct Flight { float kind; float t; vec3 tl; float strength; vec2 epi; };
+const float EDGE_BAND = 0.03;   // the shiver's band along the cover's edge (box uv)
+Flight flightOf(uvec2 cell, vec4 big, vec4 gust, float breathe) {
+    Flight f;
+    f.kind = 0.0; f.t = 0.0; f.tl = vec3(0.0); f.strength = 0.0; f.epi = vec2(0.5);
+    bool bigOn = big.x < bigEnd(big.y);
+    if (bigOn) {
+        vec3 tl = bigTimeline(cell, big.y, big.zw);
+        if (big.x >= tl.x && big.x < tl.z) { f.kind = 1.0; f.t = big.x; f.tl = tl; f.strength = big.y; f.epi = big.zw; return f; }
+    }
+    if (gust.x < GUST_END) {
+        vec3 tl = gustTimeline(cell, gust.y, gust.zw);
+        if (gust.x >= tl.x && gust.x < tl.z) { f.kind = 2.0; f.t = gust.x; f.tl = tl; f.strength = gust.y; f.epi = gust.zw; return f; }
+    }
+    {
+        vec2 c = (vec2(cell) + 0.5) / GF;
+        float e = min(min(c.x, 1.0 - c.x), min(c.y, 1.0 - c.y));
+        if (e < EDGE_BAND) {
+            float thr = 0.4 + 0.5 * h01(cell.y * G + cell.x, 29u) + 0.45 * (e / EDGE_BAND);
+            float lift = clamp((breathe - thr) * 5.0, 0.0, 1.0);
+            if (lift > 0.0) { f.kind = 3.0; f.t = lift; }
+        }
+    }
+    return f;
+}
+
+vec3 unpackColor(float p) {
+    uint u = uint(max(p, 0.0));
+    return vec3(float((u >> 16u) & 255u), float((u >> 8u) & 255u), float(u & 255u)) * (1.0 / 255.0);
+}
+float packColor(vec3 c) {
+    uvec3 q = uvec3(clamp(c, 0.0, 1.0) * 255.0 + 0.5);
+    return float((q.x << 16u) | (q.y << 8u) | q.z);
+}
