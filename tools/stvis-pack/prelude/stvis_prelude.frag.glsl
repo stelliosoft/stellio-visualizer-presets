@@ -2,7 +2,7 @@
 precision highp float;
 
 layout(binding=1) uniform stvis_fs_frame {
-    vec4 _stvis_f[23];
+    vec4 _stvis_f[24];
 };
 
 layout(binding=0) uniform texture2D u_audio_tex;

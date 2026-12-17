@@ -61,7 +61,7 @@ typedef struct StvisWasmContext {
     float low_mid;             /* 76 */
     float high_mid;            /* 80 */
     float treble;              /* 84 */
-    float bands[16];           /* 88..151: 16 log-spaced FFT bands (0..1) */
+    float bands[16];           /* 88..151: 16 log-spaced FFT bands, each over its AGC peak (0..1) */
     float lookahead_energy;    /* 152: RMS energy +150 ms ahead */
     float lookahead_bass;      /* 156: Bass energy +150 ms ahead */
     float screen_w;            /* 160 */
@@ -101,7 +101,8 @@ typedef struct MeshVertex {
     float aux0, aux1, aux2, aux3; /* location 4: vec4 a_aux (offset 48) */
 } MeshVertex;
 
-/* 368 bytes = 23 x vec4 standard shader uniform block (SG_UNIFORMLAYOUT_STD140) */
+/* 384 bytes = 24 x vec4 standard shader uniform block (SG_UNIFORMLAYOUT_STD140); a preset packed for 23 (368 bytes,
+ * before u_beat_ahead) reads its 23 and ignores the last */
 typedef struct StvisFrameBlock {
     float u_resolution[2];        /* 0..7 */
     float u_screen_res[2];        /* 8..15 */
@@ -139,6 +140,9 @@ typedef struct StvisFrameBlock {
     float u_asset_aspect[4];      /* 224..239 */
     float u_mod[16];              /* 240..303 (vec4[4]) */
     float u_param[16];            /* 304..367 (vec4[4]) */
+    float u_beat_ahead;           /* 368..371: seconds until the next beat the look-ahead holds; -1, none */
+    float u_beat_confidence;      /* 372..375: that beat's strength, 0..1; 0, none */
+    float _pad_beat[2];           /* 376..383 */
 } StvisFrameBlock;
 
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
@@ -159,7 +163,8 @@ _Static_assert(offsetof(MeshVertex, nx) == 20, "MeshVertex.nx offset mismatch");
 _Static_assert(offsetof(MeshVertex, r) == 32, "MeshVertex.r offset mismatch");
 _Static_assert(offsetof(MeshVertex, aux0) == 48, "MeshVertex.aux0 offset mismatch");
 
-_Static_assert(sizeof(StvisFrameBlock) == 368, "StvisFrameBlock size mismatch");
+_Static_assert(sizeof(StvisFrameBlock) == 384, "StvisFrameBlock size mismatch");
+_Static_assert(offsetof(StvisFrameBlock, u_beat_ahead) == 368, "StvisFrameBlock.u_beat_ahead offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_event_times) == 80, "StvisFrameBlock.u_event_times offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_audio_ring) == 128, "StvisFrameBlock.u_audio_ring offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_mod) == 240, "StvisFrameBlock.u_mod offset mismatch");

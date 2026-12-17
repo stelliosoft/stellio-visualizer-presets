@@ -1,5 +1,5 @@
 // stvis/1 prelude shared by every stage (stvis-pack puts it where a stage prelude says `// @stvis_common`).
-// The stage prelude above it declares `vec4 _stvis_f[23]`, the flattened 368-byte StvisFrameBlock.
+// The stage prelude above it declares `vec4 _stvis_f[24]`, the flattened 384-byte StvisFrameBlock.
 
 #define u_resolution        (_stvis_f[0].xy)
 #define u_screen_res        (_stvis_f[0].zw)
@@ -35,6 +35,8 @@
 #define u_palette_accent    (_stvis_f[12])
 #define u_palette_bg        (_stvis_f[13])
 #define u_asset_aspect      (_stvis_f[14])
+#define u_beat_ahead        (_stvis_f[23].x)
+#define u_beat_confidence   (_stvis_f[23].y)
 
 float _stvis_vec4_at(vec4 v, int c) {
     if (c == 0) return v.x;
