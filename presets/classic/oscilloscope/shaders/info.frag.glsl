@@ -1,4 +1,4 @@
-// texel 0: sweep start a0 (the best-scored lock candidate), DC mean, peak deviation, its shape match (-1..1); texel 4: state (last row, level
+// texel 0: sweep start a0 (the best-scored lock candidate), DC mean, peak deviation, its shape fit (-1..1); texel 4: state (last row, level
 // scale, centroid, init); texel 6: held peak, smoothed RMS; texel 5: rows new this frame; texels 8..39: the sweep's low-passed shape, the next lock's
 // reference. reads: info:prev, score, audio.
 #include "shaders/common.glsl"
@@ -6,12 +6,12 @@ in vec2 v_uv;
 out vec4 frag_color;
 
 // argmax of the scores, refined by a parabola through its neighbours
-float best_start(out float match) {
+float best_start(out float fit) {
     float bs = -1e9, bc = 0.5 * CANDS;
-    match = 0.0;
+    fit = 0.0;
     for (int c = 0; c < int(CANDS); c++) {
         vec4 v = stvis_fetch(u_pass_1, ivec2(c, 0));
-        if (v.x > bs) { bs = v.x; bc = float(c); match = v.y; }
+        if (v.x > bs) { bs = v.x; bc = float(c); fit = v.y; }
     }
     float off = 0.0;
     if (bc > 0.5 && bc < CANDS - 1.5) {
@@ -47,9 +47,9 @@ void main() {
         float ph = (!init || lv.x <= 0.0) ? pk : (pk > lv.x ? pk : lv.x * exp(-dt / 0.7));
         float rs = (!init || lv.y <= 0.0) ? rms : mix(lv.y, rms, 1.0 - exp(-dt / (rms > lv.y ? 0.25 : 0.8)));
         if (ix == 0) {
-            float match;
-            float a0 = best_start(match);
-            frag_color = vec4(a0, m, pk, match);
+            float fit;
+            float a0 = best_start(fit);
+            frag_color = vec4(a0, m, pk, fit);
         } else if (ix == 6) {
             frag_color = vec4(ph, rs, 0.0, 1.0);
         } else {
@@ -67,8 +67,8 @@ void main() {
         }
     } else if (ix >= 8 && ix < 8 + int(REFN)) {
         float m = stvis_fetch(u_pass_0, ivec2(0, 0)).y;
-        float match;
-        float a0 = best_start(match);
+        float fit;
+        float a0 = best_start(fit);
         frag_color = vec4(timeline_lp(a0 + (float(ix - 8) + 0.5) * SWEEP / REFN) - m, 0.0, 0.0, 1.0);
     } else if (ix == 5) {
         float n_new = init ? mod(now_row - st.x + total, total) : 1.0;

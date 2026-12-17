@@ -50,14 +50,14 @@ void main() {
     prev.rgb = max(prev.rgb, vec3(0.0));
 
     float mean = mix(prev.a, max(raw, -90.0), 1.0 - exp(-dt / 4.0));
-    float target = clamp((raw - SB_EVEN * (prev.a - mall) - (agc - SB_RANGE)) / SB_RANGE, 0.0, 1.0);
+    float goal = clamp((raw - SB_EVEN * (prev.a - mall) - (agc - SB_RANGE)) / SB_RANGE, 0.0, 1.0);
     // soft knee: the loudest hits reach ~90 % of the height, the top row lights only on the rarest peaks
-    if (target > 0.75) target = 0.75 + 0.25 * (1.0 - exp(-(target - 0.75) / 0.25));
-    target *= step(0.5, u_is_playing);
+    if (goal > 0.75) goal = 0.75 + 0.25 * (1.0 - exp(-(goal - 0.75) / 0.25));
+    goal *= step(0.5, u_is_playing);
 
     float h = prev.r;
-    if (target > h) h = target;
-    else h = max(target, h - dt * (0.30 + 1.7 * h));
+    if (goal > h) h = goal;
+    else h = max(goal, h - dt * (0.30 + 1.7 * h));
 
     float peak = prev.g, age = prev.b + dt;
     if (h >= peak) { peak = h; age = 0.0; }

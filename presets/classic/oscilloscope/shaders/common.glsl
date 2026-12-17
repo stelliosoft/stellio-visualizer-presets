@@ -67,7 +67,7 @@ float timeline(float a) {
     return clamp(v, -min(lim, 0.92), min(lim, 0.92));
 }
 
-// A low-passed timeline value (16-sample window, ~3 kHz), for the lock's shape match.
+// A low-passed timeline value (16-sample window, ~3 kHz), for the lock's shape fit.
 float timeline_lp(float a) {
     return 0.25 * (timeline(a - 6.0) + timeline(a - 2.0) + timeline(a + 2.0) + timeline(a + 6.0));
 }
