@@ -17,7 +17,7 @@ layout(binding=11) uniform sampler   u_vpass_smp;
 
 // Nearest sample of a target read at uv (0,0) = bottom-left, as in fragment stvis_sample_target.
 vec4 _stvis_vsample_target(texture2D t, vec2 uv) {
-#if defined(SOKOL_MSL) || defined(SOKOL_METAL) || defined(SOKOL_WGSL)
+#if defined(SOKOL_MSL) || defined(SOKOL_METAL) || defined(SOKOL_WGSL) || defined(STVIS_SPIRV)
     uv.y = 1.0 - uv.y;
 #endif
     return textureLod(sampler2D(t, u_vpass_smp), uv, 0.0);

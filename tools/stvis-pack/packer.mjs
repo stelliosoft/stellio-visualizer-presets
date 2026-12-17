@@ -6,7 +6,10 @@ import { zipSync } from './fflate.mjs';
 
 const RENDER_LANGS = [['glsl300es', 'gles300'], ['metal_macos', 'msl'], ['glsl430', 'gl430'], ['wgsl', 'wgsl']];
 const COMPUTE_LANGS = [['glsl310es', 'gles310'], ['metal_macos', 'msl'], ['glsl430', 'gl430'], ['wgsl', 'wgsl']];
-const SHDC_SUFFIX = { glsl300es: 'glsl', glsl310es: 'glsl', glsl430: 'glsl', metal_macos: 'metal', wgsl: 'wgsl' };
+const SHDC_SUFFIX = { glsl300es: '.glsl', glsl310es: '.glsl', glsl430: '.glsl', metal_macos: '.metal', wgsl: '.wgsl', spirv_vk: '' };
+// Vulkan SPIR-V (binary) compiles on its own: STVIS_SPIRV gives it the top-left target origin, as SOKOL_MSL/SOKOL_WGSL do
+const SPIRV_LANGS = [['spirv_vk', 'spirv']];
+const SPIRV_DEFINES = ['STVIS_SPIRV'];
 const CANONICAL_TEX_SLOTS = { u_audio_tex: 0, u_cover_tex: 1, u_lyrics_tex: 2, u_asset_0: 3, u_asset_1: 4, u_asset_2: 5,
   u_asset_3: 6, u_pass_0: 7, u_pass_1: 8, u_pass_2: 9, u_pass_3: 10 };
 const VS_TEX_SLOTS = { u_vpass_0: 0, u_vpass_1: 1, u_vpass_2: 2, u_vpass_3: 3, u_vpass_smp: 0 };
@@ -335,7 +338,7 @@ export function createPacker(deps) {
   // One sokol-shdc instance for every shader (a fresh one per call costs ~70 MB until GC); dropped after a crash.
   let shdc = null, seq = 0;
   const shdcLog = { out: '', err: '' };
-  async function runShdc(name, src, langs) {
+  async function runShdc(name, src, langs, defines) {
     if (!shdc) {
       shdc = await deps.shdcFactory({
         instantiateWasm: (imports, ok) => { WebAssembly.instantiate(deps.shdcModule, imports).then(i => ok(i, deps.shdcModule)); return {}; },
@@ -351,7 +354,8 @@ export function createPacker(deps) {
     // emscripten's exit() under Node also sets process.exitCode: a failed shader must not fail the CLI process.
     const proc = globalThis.process, exitCode = proc?.exitCode;
     try {
-      code = shdc.callMain(['-i', `${dir}/${name}.glsl`, '-o', `${dir}/${name}`, '-l', langs.map(l => l[0]).join(':'), '-f', 'bare']);
+      code = shdc.callMain(['-i', `${dir}/${name}.glsl`, '-o', `${dir}/${name}`, '-l', langs.map(l => l[0]).join(':'), '-f', 'bare',
+        ...(defines.length ? [`--defines=${defines.join(':')}`] : [])]);
     } catch (e) {
       code = e?.status ?? 1;
       shdc = null;
@@ -362,7 +366,9 @@ export function createPacker(deps) {
     if (shdc) {
       for (const f of shdc.FS.readdir(dir)) {
         if (f === '.' || f === '..') continue;
-        if (f.startsWith(`${name}_prog_`)) out[f] = shdc.FS.readFile(`${dir}/${f}`, { encoding: 'utf8' });
+        if (f.startsWith(`${name}_prog_`)) {
+          out[f] = shdc.FS.readFile(`${dir}/${f}`, f.includes('_spirv_vk_') ? {} : { encoding: 'utf8' });
+        }
         shdc.FS.unlink(`${dir}/${f}`);
       }
       shdc.FS.rmdir(dir);
@@ -395,12 +401,12 @@ export function createPacker(deps) {
     return diags;
   }
 
-  async function compileShader(name, pieces, files, langs) {
+  async function compileShader(name, pieces, files, langs, defines = []) {
     let { src, map } = assemble(pieces);
-    let r = await runShdc(name, src, langs);
+    let r = await runShdc(name, src, langs, defines);
     if (!r.ok && /no matching overload for 'operator (>>|<<) /.test(r.log)) {
       ({ src, map } = assemble(withUnsignedShifts(pieces)));
-      const again = await runShdc(name, src, langs);
+      const again = await runShdc(name, src, langs, defines);
       if (again.ok) r = again;
     }
     if (r.ok) return r.files;
@@ -490,12 +496,15 @@ export function createPacker(deps) {
         if (!(fsFile in files)) fail('E_SHADER_COMPILE', `Missing fragment shader shaders/${shd}.frag.glsl`, `shaders/${shd}.frag.glsl`);
       }
       const vsFile = `shaders/${shd}.vert.glsl` in files ? `shaders/${shd}.vert.glsl` : null;
-      const out = await compileShader(shd, renderPieces(vsFile, fsFile, files), files, RENDER_LANGS);
-      for (const [lang, ext] of RENDER_LANGS) {
+      const pieces = renderPieces(vsFile, fsFile, files);
+      const out = { ...await compileShader(shd, pieces, files, RENDER_LANGS),
+        ...await compileShader(shd, pieces, files, SPIRV_LANGS, SPIRV_DEFINES) };
+      for (const [lang, ext] of [...RENDER_LANGS, ...SPIRV_LANGS]) {
         for (const [stg, outStg] of [['vertex', 'vert'], ['fragment', 'frag']]) {
-          let code = out[`${shd}_prog_${lang}_${stg}.${SHDC_SUFFIX[lang]}`];
+          let code = out[`${shd}_prog_${lang}_${stg}${SHDC_SUFFIX[lang]}`];
           if (lang === 'metal_macos') code = normalizeMslSlots(code, stg === 'vertex' ? VS_TEX_SLOTS : CANONICAL_TEX_SLOTS);
-          stage[`shaders/${shd}.${ext}.${outStg}`] = enc.encode(code);
+          if (code === undefined) fail('E_SHADER_COMPILE', `sokol-shdc wrote no ${lang} ${stg} shader for ${shd}`, fsFile);
+          stage[`shaders/${shd}.${ext}.${outStg}`] = typeof code === 'string' ? enc.encode(code) : code;
         }
       }
     }
@@ -503,11 +512,13 @@ export function createPacker(deps) {
       const csFile = `shaders/${shd}.comp.glsl`;
       if (!(csFile in files)) fail('E_SHADER_COMPILE', `Missing compute shader ${csFile}`, csFile);
       const pieces = ['@cs cs', preludes.comp, expandIncludes(csFile, files), '@end', '', '@program prog cs', ''];
-      const out = await compileShader(shd, pieces, files, COMPUTE_LANGS);
-      for (const [lang, ext] of COMPUTE_LANGS) {
-        let code = out[`${shd}_prog_${lang}_compute.${SHDC_SUFFIX[lang]}`];
+      const out = { ...await compileShader(shd, pieces, files, COMPUTE_LANGS),
+        ...await compileShader(shd, pieces, files, SPIRV_LANGS, SPIRV_DEFINES) };
+      for (const [lang, ext] of [...COMPUTE_LANGS, ...SPIRV_LANGS]) {
+        let code = out[`${shd}_prog_${lang}_compute${SHDC_SUFFIX[lang]}`];
         if (lang === 'metal_macos') code = normalizeMslSlots(code, CANONICAL_TEX_SLOTS);
-        stage[`shaders/${shd}.${ext}.comp`] = enc.encode(code);
+        if (code === undefined) fail('E_SHADER_COMPILE', `sokol-shdc wrote no ${lang} compute shader for ${shd}`, csFile);
+        stage[`shaders/${shd}.${ext}.comp`] = typeof code === 'string' ? enc.encode(code) : code;
       }
     }
     timings.shadersMs = performance.now() - t0;
