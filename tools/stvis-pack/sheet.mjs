@@ -65,7 +65,7 @@ export class Sheet {
 
 /** RGBA frame to a tw-wide thumbnail, box averaged. */
 export function thumb(frame, w, h, tw) {
-  const th = Math.round(h * tw / w), rgb = Buffer.alloc(tw * th * 3);
+  const th = Math.max(1, Math.round(h * tw / w)), rgb = Buffer.alloc(tw * th * 3);
   for (let y = 0; y < th; y++) {
     const y0 = Math.floor(y * h / th), y1 = Math.max(y0 + 1, Math.floor((y + 1) * h / th));
     for (let x = 0; x < tw; x++) {

@@ -204,7 +204,7 @@ async function runPreview(o) {
   for (const [k, min, max] of [['width', 16, 4096], ['height', 16, 4096], ['frames', 1, 64], ['tier', 0, 3], ['start', 0, 1e5]]) {
     if (o[k] !== undefined && !(+o[k] >= min && +o[k] <= max)) usage(`--${k}: a number from ${min} to ${max}`);
   }
-  const inside = p => isDir && !path.relative(src, p).startsWith('..') && !path.relative(src, p).startsWith('.stvis');
+  const inside = p => { const r = path.relative(src, p); return isDir && !r.startsWith('..') && !r.startsWith('.stvis') && !path.isAbsolute(r); };
   if (o.output && inside(path.resolve(o.output))) usage('-o is inside the preset, which packs every picture in it: choose another folder');
   const out = path.resolve(o.output ?? (inside(path.resolve(name)) ? path.join(src, '.stvis', name) : name)), stvis = isDir ? `${out}.stvis` : src;
   fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -213,9 +213,9 @@ async function runPreview(o) {
   try {
     manifest = JSON.parse(new TextDecoder().decode(unzipSync(new Uint8Array(fs.readFileSync(stvis)))['manifest.json']));
   } catch (e) { usage(`${src} is no preset folder or .stvis file (${e.message})`); }
-  const slots = {}; // a colour takes three, each other param one
+  const slots = Object.create(null); // a colour takes three, each other param one
   let next = 0;
-  for (const [id, p] of Object.entries(manifest.params ?? {})) { slots[id] = { at: next, color: p.type === 'color' }; next += p.type === 'color' ? 3 : 1; }
+  for (const [id, p] of Object.entries(manifest.params ?? {})) { slots[id] = { at: next, color: p?.type === 'color' }; next += p?.type === 'color' ? 3 : 1; }
   const set = (o.set ?? []).flatMap(kv => {
     const [id, value] = kv.split('='), p = slots[id], v = !p ? null : p.color ? value?.match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i)?.slice(1).map(h => parseInt(h, 16) / 255) : value && Number.isFinite(+value) ? [+value] : null;
     if (!v) usage(`--set ${kv}: ${Object.entries(slots).map(([k, q]) => `${k}=${q.color ? '#rrggbb' : 'number'}`).join(', ') || 'this preset has no params'}`);

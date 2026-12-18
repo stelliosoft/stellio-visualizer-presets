@@ -456,7 +456,7 @@ export function createPacker(deps) {
   /** The C and header files of a preset folder that clang reads. */
   const cFiles = files => Object.keys(files).filter(p => /\.(c|h)$/i.test(p) && isSourcePath(p) && !p.startsWith('include/')).sort();
 
-  /** The update.wasm of a bundle built from the same C source; null: it has another, or none. */
+  /** The update.wasm of a bundle whose src/ holds the same C source, on its word as the players take it; null: another, or none. */
   function readyWasm(files, bundle) {
     let entries;
     try {

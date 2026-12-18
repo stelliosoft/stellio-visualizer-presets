@@ -37,11 +37,11 @@ function referenceTrack(count) {
   return out;
 }
 
-/** x through a 4th-order low pass (high: high pass) at hz, once forward and once back, so no sound moves in time. */
+/** x through a 4th-order low pass (high: high pass) at hz, forward and back, so no sound moves in time. */
 function filter(x, hz, high) {
   const w = 2 * Math.PI * hz / RATE, c = Math.cos(w), alpha = Math.sin(w) / Math.SQRT2, k = high ? -1 : 1;
   const b0 = (1 - k * c) / 2 / (1 + alpha), b1 = 2 * k * b0, a1 = -2 * c / (1 + alpha), a2 = (1 - alpha) / (1 + alpha);
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     const y = new Float32Array(x.length);
     for (let n = 0; n < x.length; n++) y[n] = b0 * (x[n] + (x[n - 2] ?? 0)) + b1 * (x[n - 1] ?? 0) - a1 * (y[n - 1] ?? 0) - a2 * (y[n - 2] ?? 0);
     x = y.reverse();
@@ -127,7 +127,7 @@ const COVERS = { // sky top, sky bottom, sun, near hills
 function readCover(name) {
   if (name === 'none') return null;
   const n = 512;
-  if (!(name in COVERS)) {
+  if (!Object.hasOwn(COVERS, name)) {
     return { w: n, h: n, rgba: decode(['-i', name, '-vf', `scale=${n}:${n}:force_original_aspect_ratio=increase,crop=${n}:${n}`, '-frames:v', '1',
       '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], '--cover') };
   }
@@ -198,6 +198,13 @@ function compare(a, b) {
 }
 
 const mean = cs => ({ change: cs.reduce((s, c) => s + c.change, 0) / cs.length, share: cs.reduce((s, c) => s + c.share, 0) / cs.length });
+/** The largest change within 0.27 s of frame f, and when it comes. */
+function most(frames, f) {
+  let best = { change: 0, share: 0, after: 0 };
+  for (let k = 2; k <= 16; k += 2) { const x = compare(frames[f], frames[f + k]); if (x.change > best.change) best = { ...x, after: k / FPS }; }
+  return best;
+}
+
 /** How much each pixel differs between two runs, all frames together. */
 function where(a, b) {
   const map = new Float32Array(a[0].w * a[0].h);
@@ -267,14 +274,15 @@ export async function preview(stvis, out, o) {
   };
 
   const tw = o.times ? Math.min(270, Math.floor(1568 / Math.min(8, o.times.length)) - 4) : 192;
-  let parts;
+  let parts, alone;
   // What each part of the spectrum does: the same 2.5 s of the track, then without it (half size: only compared)
   if (!o.times) {
     e.size(o.width >> 1, o.height >> 1);
     const len = 2.8 * RATE, loud = x => x.reduce((n, v) => n + v * v, 0), starts = Array.from({ length: 29 }, (_, i) => i * RATE / 4);
     const from = starts.reduce((a, b) => (loud(track.subarray(b, b + len)) > loud(track.subarray(a, a + len)) ? b : a));
     const cut = track.slice(from, from + len), low = filter(cut, 250), high = filter(cut, 4000, true), mid = cut.map((v, i) => v - low[i] - high[i]);
-    const runs = [];
+    if (!loud(cut)) throw new Error('this stretch of the track is silent');
+    const runs = [], still = [];
     // the first run only warms up: it differs a little from every later one
     for (const t of [cut, cut, null, cut.map((v, i) => v - low[i]), cut.map((v, i) => v - mid[i]), cut.map((v, i) => v - high[i])]) {
       const frames = [];
@@ -282,20 +290,22 @@ export async function preview(stvis, out, o) {
       for (let f = 0; f < 2.5 * FPS; f++) {
         const px = await e.draw({ ...scene(f / FPS), playing: true }, t);
         if (f >= FPS / 2 && f % 3 === 0) frames.push(blocks(px, e.w, e.h));
+        if (!t) still.push(small(e, px, 2));
       }
       runs.push(frames);
     }
     const [, full, ...less] = runs, maps = less.slice(1).map(x => where(full, x));
     const loss = less.map(x => mean(full.map((s, f) => compare(s, x[f]))).change), all = loud(cut);
     const part = [low, mid, high].map((x, i) => (loud(x) < all * 1e-4 ? 'not in this track' : loss[i + 1].toFixed(1)));
-    lines.push(`with no sound, in 1 s: ${effect(compare(less[0][0], less[0][20]))}`);
-    lines.push(`what the sound changes (of 100; ${(from / RATE).toFixed(1)} to ${(from / RATE + 2.5).toFixed(1)} s): all of it ${loss[0].toFixed(1)}; the bass (under 250 Hz) ${part[0]}, the mids ${part[1]}, the highs (over 4 kHz) ${part[2]}`);
+    alone = median(still.slice(FPS / 2, -17).map((_, f) => most(still, f + FPS / 2).change));
+    lines.push(`with no sound, in 1 s: ${effect(compare(still[FPS], still[2 * FPS]))}`);
+    lines.push(`what the sound changes (of 100, by areas, not fine detail; ${(from / RATE).toFixed(1)} to ${(from / RATE + 2.5).toFixed(1)} s): all of it ${loss[0].toFixed(1)}; the bass (under 250 Hz) ${part[0]}, the mids ${part[1]}, the highs (over 4 kHz) ${part[2]}`);
     const seen = [0, 1, 2].filter(i => loss[i + 1] >= 0.2), pairs = seen.flatMap((i, n) => seen.slice(n + 1).map(j => alike(maps[i], maps[j])));
     if (pairs.length) {
       const same = pairs.reduce((a, b) => a + b) / pairs.length, names = seen.map(i => ['bass', 'mids', 'highs'][i]).join(', ');
       lines.push(`${names} show in ${same > 0.8 ? 'THE SAME places: they look like one sound, give each its own' : same > 0.5 ? 'partly the same places' : 'places of their own'} (${same.toFixed(2)} alike; "who moves what" in the sheet)`);
     }
-    parts = partsMap(maps, full[0], tw, Math.round(o.height * tw / o.width));
+    parts = partsMap(maps.map((m, i) => (seen.includes(i) ? m : m.fill(0))), full[0], tw, Math.max(1, Math.round(o.height * tw / o.width)));
     e.size(o.width, o.height);
   }
 
@@ -321,7 +331,7 @@ export async function preview(stvis, out, o) {
     }
     frames.push(small(e, px, 4));
     if (tops.some(t => at(t) === f) || burst.includes(f)) thumbs.set(f, thumb(px, e.w, e.h, tw));
-    if (clip && !clip.failed && !clip.stdin.write(px)) await new Promise(r => { clip.stdin.once('drain', r); clip.once('close', r); });
+    if (clip && !clip.failed && !clip.stdin.write(px)) await Promise.race([new Promise(r => clip.stdin.once('drain', r)), clip.done]);
   }
   if (clip) {
     clip.stdin.end();
@@ -334,7 +344,7 @@ export async function preview(stvis, out, o) {
     const m = k => median(bare.map(b => b[k]));
     lines.push(`above the player (${o.over ?? 'dark'} screen here): covers ${pct(m('alpha'))} of it; adds ${m('dark').toFixed(1)} of 100 to a black screen, takes ${m('light').toFixed(1)} from a white one (0: not seen there)`);
   }
-  if (!o.times) findings(lines, { frames, change, rows, found, cover, ms: ms / frames.length, width: o.width, height: o.height, engine: e });
+  if (!o.times) findings(lines, { alone, frames, change, rows, found, cover, ms: ms / frames.length, width: o.width, height: o.height, engine: e });
 
   // The last run's frames at the same moments, when there is one
   const key = crypto.createHash('sha1').update(out).digest('hex').slice(0, 12), memo = path.join(os.tmpdir(), `stvis-preview-${key}.json`);
@@ -400,13 +410,11 @@ function startClip(file, track, o) {
   return p;
 }
 
-function findings(lines, { frames, change, rows, found, cover, ms, width, height, engine }) {
+function findings(lines, { alone, frames, change, rows, found, cover, ms, width, height, engine }) {
   const bright = frames.map(s => { let v = 0; for (let i = 0; i < s.px.length; i += 3) v += luma(s.px, i); return v / (s.px.length / 3) / 2.55; });
   if (found.length) {
-    const most = f => { let best = { change: 0, share: 0, after: 0 }; for (let k = 2; k <= 16; k += 2) { const x = compare(frames[f], frames[f + k]); if (x.change > best.change) best = { ...x, after: k / FPS }; } return best; };
-    const mid = (list, k) => median(list.map(x => x[k])), c = found.map(most);
-    const rest = frames.slice(0, at(MUSIC) - 17).map((_, f) => f).filter(f => f > 30 && !found.some(b => f > b - 16 && f < b + 6)).map(most);
-    lines.push(`each beat (${found.length} found, the middle one): ${effect({ change: mid(c, 'change'), share: mid(c, 'share') })}, most ${mid(c, 'after').toFixed(2)} s after it; the moments between beats: ${rest.length > 5 ? mid(rest, 'change').toFixed(1) : 'too few'}`);
+    const mid = (list, k) => median(list.map(x => x[k])), c = found.map(f => most(frames, f));
+    lines.push(`each beat (${found.length} found, the middle one): ${effect({ change: mid(c, 'change'), share: mid(c, 'share') })}, most ${mid(c, 'after').toFixed(2)} s after it; with no sound, in the same time: ${alone.toFixed(1)}`);
   }
   lines.push(`paused: ${effect(compare(frames[at(PAUSE + 0.5)], frames[at(PLAY) - 1]))} in the last 0.5 s`);
   lines.push(`new track${cover ? ' and cover' : ''}: ${effect(compare(frames[at(NEXT) - 1], frames[at(NEXT)]))} in its first frame (${change[at(NEXT) - 1].toFixed(1)} in the frame before)`);
