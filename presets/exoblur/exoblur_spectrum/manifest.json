@@ -1,0 +1,40 @@
+{
+  "format": "stvis/1",
+  "id": "exoblur_spectrum",
+  "name": "ExoBlur Spectrum",
+  "author": "Stellio",
+  "version": "1.0.0",
+  "inputs": [
+    "spectrum"
+  ],
+  "targets": {
+    "levels": {
+      "format": "rgba16f",
+      "width": 512,
+      "height": 1,
+      "feedback": true,
+      "filter": "nearest"
+    }
+  },
+  "passes": [
+    {
+      "id": "levels",
+      "geometry": "fullscreen",
+      "shader": "levels",
+      "target": "levels",
+      "reads": [
+        "levels:prev",
+        "audio"
+      ]
+    },
+    {
+      "id": "bars",
+      "geometry": "fullscreen",
+      "shader": "bars",
+      "target": "screen",
+      "reads": [
+        "levels"
+      ]
+    }
+  ]
+}

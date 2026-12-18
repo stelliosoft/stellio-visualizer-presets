@@ -1,0 +1,41 @@
+{
+  "format": "stvis/1",
+  "id": "exoblur_wave",
+  "name": "ExoBlur Wave",
+  "author": "Stellio",
+  "version": "1.0.0",
+  "inputs": [
+    "spectrum",
+    "energy"
+  ],
+  "targets": {
+    "levels": {
+      "format": "rgba16f",
+      "width": 48,
+      "height": 1,
+      "feedback": true,
+      "filter": "nearest"
+    }
+  },
+  "passes": [
+    {
+      "id": "levels",
+      "geometry": "fullscreen",
+      "shader": "levels",
+      "target": "levels",
+      "reads": [
+        "levels:prev",
+        "audio"
+      ]
+    },
+    {
+      "id": "wave",
+      "geometry": "fullscreen",
+      "shader": "wave",
+      "target": "screen",
+      "reads": [
+        "levels"
+      ]
+    }
+  ]
+}

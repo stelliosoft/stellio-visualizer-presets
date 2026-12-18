@@ -1,0 +1,22 @@
+{
+  "format": "stvis/1",
+  "id": "exoblur_ripple",
+  "name": "ExoBlur Ripple",
+  "author": "Stellio",
+  "version": "1.0.0",
+  "inputs": [
+    "spectrum",
+    "history:2s"
+  ],
+  "passes": [
+    {
+      "id": "ripple",
+      "geometry": "fullscreen",
+      "shader": "ripple",
+      "target": "screen",
+      "reads": [
+        "audio"
+      ]
+    }
+  ]
+}

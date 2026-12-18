@@ -39,6 +39,10 @@
 #define u_beat_confidence   (_stvis_f[23].y)
 // 1.0 when the OS asks for reduced motion (the engine limits full-screen flashes already); calm the motion then
 #define u_reduce_motion     (_stvis_f[23].z)
+// 1.0 when the host lays this surface over its own screen and shows that screen through the final pass's alpha:
+// write premultiplied (vec4(rgb * a, a)) over a clear (0, 0, 0, 0) and leave the ground out. 0.0 when the surface is
+// opaque: every other placement, the Studio, and an older host (it sends 0)
+#define u_overlay           (_stvis_f[23].w)
 // The player's cover in this surface: (x, y, w, h) in fractions of the surface, top-left origin as u_viewport_rect;
 // outside 0..1 where the surface is smaller than the cover. (0, 0, 1, 1) where the screen has no cover slot. In v_uv
 // (bottom-left) the cover spans x in [x, x + w], y in [1 - y - h, 1 - y]. An older host leaves it 0 (GL) or stray
