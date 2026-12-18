@@ -1,6 +1,6 @@
 # Stellio Visualizer Presets (`stvis/1`)
 
-Official source repository for Stellio's built-in `.stvis` music visualizer presets, in two packs: **Dune** and **Classic**. Each folder under [`presets/<pack>/`](presets/) is a standalone `stvis/1` preset source tree (`manifest.json`, GLSL 450 shaders, optional `update.c` WASM module, and optional texture assets) that also serves as a worked example of the `stvis/1` engine.
+Official source repository for Stellio's built-in `.stvis` music visualizer presets, in three packs: **Dune**, **Particles** and **Classic**. Each folder under [`presets/<pack>/`](presets/) is a standalone `stvis/1` preset source tree (`manifest.json`, GLSL 450 shaders, optional `update.c` WASM module, and optional texture assets) that also serves as a worked example of the `stvis/1` engine.
 
 One `.stvis` runs unchanged on Android (OpenGL ES 3; compute needs 3.1+), iOS and macOS (Metal), and the Browser Studio (WebGPU, Chrome only). A preset with `"requires": ["compute"]` fails with `E_GPU_UNSUPPORTED` on a GPU without compute; there is no fallback.
 
@@ -13,6 +13,15 @@ One `.stvis` runs unchanged on Android (OpenGL ES 3; compute needs 3.1+), iOS an
 | [`dune_sand`](presets/dune/dune_sand) | Dune Sand | 393,216 compute-simulated sand grains over a CC0 dune photo (`asset:0`); the dune's ripples, baked offline from the photo into two terrain assets (`presets/dune/shared/bake/`), follow its contours with perspective and flash on bass rises; bass level, bass flux, mids and highs drive a 3x1 feedback `drive` pass (spectrum only, no beat); shaders symlinked into `presets/dune/shared/`; grains thinned per quality tier (`u_quality`) |
 | [`thumper`](presets/dune/thumper) | Thumper | a leaning clockwork thumper (stake, drive spring, weight) ray-marched into a real dune photo seen from the crest ~40 degrees down (two assets), strikes on low-end onsets in the look-ahead spectrum (no beat grid, 0.8 s refractory), a 6x1 feedback `drive` pass, mids and highs blow spindrift off the crest and the sunlit edge, glints round the stake, 2,500 instanced grains |
 | [`dune_lyrics`](presets/dune/dune_lyrics) | Dune Lyrics | the synced lyric line (`lyrics`) written in sand over a CC0 Namib photo (two assets: portrait crop, wide frame); old lines blow away and new ones gather from grains; a soft dusk band under the shown line keeps it legible; feedback targets catch the line change (`diff` 64x16, reduced to `diff2` 8x2) and hold the line that left (`cur`, `hold`); bass, voice band and highs (spectrum only, no beat) drive the ground drift, the line's glow and the dust off the letters |
+
+### Particles ([`presets/particles`](presets/particles))
+
+Glowing particles in the cover's accent colour (`presets/shared/accent.glsl`), moved by the spectrum only. The Palette setting has their own colours, which they also wear without a cover.
+
+| Preset | Name | Engine features demonstrated |
+|---|---|---|
+| [`luminous_particles`](presets/particles/luminous_particles) | Luminous 3D Particles | 4,096 grains in three shells and a spiral galaxy, worked out in the vertex shader: each by its own band, the bass level running outwards through the shells from a 1 s history; trail feedback and bloom |
+| [`pulse_nebula`](presets/particles/pulse_nebula) | Pulse Nebula | 131,072 compute particles in strands: a ring shaped by the circular spectrum, a torn shell, spiral arms and sparks; each strand hears the spectrum as it was when its head passed (`stvis_fft` ago); a 2x1 feedback `drive` pass; tiers thin the particles |
 
 ### Classic ([`presets/classic`](presets/classic))
 

@@ -1,6 +1,6 @@
-// The current cover's accent as a preset's colour, the same in every preset that wears it (C twin:
-// particles/luminous_particles/update.c accent_*). u_palette_accent is the cover colour the player's own UI wears;
-// the engine switches it at once on a track change and without a cover it holds a skin default, so a preset keeps one
+// The current cover's accent as a preset's colour, the same in every preset that wears it.
+// u_palette_accent is the cover colour the player's own UI wears; the engine switches it at once on a track change
+// and without a cover it holds a skin default, so a preset keeps one
 // feedback texel: rgb the eased colour, a the eased "has cover". Its colour: mix(own, accent_shade(t.rgb, f), t.a).
 
 vec4 accent_ease(vec4 prev, float dt, bool first) {
