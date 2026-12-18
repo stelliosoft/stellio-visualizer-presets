@@ -28,7 +28,7 @@ simulated by a GPU compute pass and drawn with GPU instancing; the quality tier 
 ## Files
 
 - `shaders/scene.glsl`, `shaders/scene_fx.glsl`: this photo's camera, crest, light and grade.
-- Every other shader is a symlink into `../shared/` (one copy with Dune Sand Night; `stvis-pack` packs the contents).
+- Every other shader is a symlink into `../shared/` (`stvis-pack` packs the contents).
 - `assets/terrain_a.png`, `assets/terrain_b.png`: the ripple phase, sand mask, sun-facing and streamer coordinates,
   from `python3 ../shared/bake/bake.py ../shared/bake/dune_sand.json assets` (prints the constants in `scene.glsl`).
 
