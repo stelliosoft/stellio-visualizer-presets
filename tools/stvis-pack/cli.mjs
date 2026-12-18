@@ -2,6 +2,7 @@
 // stvis-pack: packs a preset folder into a .stvis (the same packer as the Browser Studio) and verifies one headlessly.
 //   stvis-pack build <preset_dir> [-o out.stvis] [--watch] [--verify [--frames 600] [--width 540] [--height 960]
 //                    [--sheet out.png] [--mp4 out.mp4] [--headless path]]
+//   stvis-pack preview <preset_dir | preset.stvis> [-o prefix] ...   (preview.mjs: stills, what moved, what the music does)
 //   stvis-pack verify <preset.stvis> [--preview out.webp] [--sheet out.png] [--mp4 out.mp4] [--frames 600] ...
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,19 +15,31 @@ import { nodePacker, readTree } from './node.mjs';
 const USAGE = `usage:
   stvis-pack build <preset_dir> [-o out.stvis] [--watch] [--verify] [--frames N] [--width W] [--height H]
                    [--sheet out.png] [--mp4 out.mp4] [--headless path/to/stvis_headless]
+  stvis-pack preview <preset_dir | preset.stvis> [-o prefix]
+                   packs, plays 10 s of music, a pause and a new track; prints what the picture does and writes
+                   <prefix>_sheet.png (stills, what moved, the spectrum); --clip: also <prefix>_clip.mp4 with sound
+                   only some moments: --at 3.2,4.5 | --from 3 --to 4 --frames 12
+                   conditions: --audio <file | part of a Studio track's title> --start SEC
+                   --cover <file | color | dark | light | none> --set param=value (repeat) --tier 0..3
+                   --over <dark | light | none> (a transparent preset's screen) --reduce-motion --width W --height H
   stvis-pack verify <preset.stvis> [--preview out.webp] [--sheet out.png] [--mp4 out.mp4] [--frames N]
                     [--width W] [--height H] [--headless path]`;
 
 function parseArgs(argv) {
-  const opts = { _: [], frames: 600, width: 540, height: 960 };
+  const opts = { _: [], frames: argv[0] === 'preview' ? 8 : 600, width: 540, height: 960 };
   const valued = { '-o': 'output', '--output': 'output', '--frames': 'frames', '--width': 'width', '--height': 'height',
-    '--sheet': 'sheet', '--mp4': 'mp4', '--headless': 'headless', '--preview': 'preview' };
+    '--sheet': 'sheet', '--mp4': 'mp4', '--headless': 'headless', '--preview': 'preview', '--audio': 'audio', '--start': 'start', '--cover': 'cover',
+    '--engine': 'engine',
+    '--at': 'at', '--from': 'from', '--to': 'to', '--tier': 'tier', '--over': 'over' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a in valued) {
       if (i + 1 >= argv.length) usage(`${a} needs a value`);
-      opts[valued[a]] = ['frames', 'width', 'height'].includes(valued[a]) ? parseInt(argv[++i], 10) : argv[++i];
-    } else if (a === '--watch' || a === '--verify') opts[a.slice(2)] = true;
+      opts[valued[a]] = ['frames', 'width', 'height', 'tier'].includes(valued[a]) ? parseInt(argv[++i], 10) : argv[++i];
+    } else if (a === '--set') (opts.set ??= []).push(argv[++i] ?? usage('--set needs param=value'));
+    else if (a === '--clip') opts.clip = true;
+    else if (a === '--reduce-motion') opts.reduceMotion = true;
+    else if (a === '--watch' || a === '--verify') opts[a.slice(2)] = true;
     else if (a === '-h' || a === '--help') usage();
     else if (a.startsWith('-')) usage(`unknown option ${a}`);
     else opts._.push(a);
@@ -36,7 +49,8 @@ function parseArgs(argv) {
 
 function usage(err) {
   if (err) console.error(`stvis-pack: ${err}`);
-  console.error(USAGE);
+  if (!err) console.error(USAGE);
+  else console.error('npx stvis-pack --help lists the commands');
   process.exit(err ? 2 : 0);
 }
 
@@ -184,8 +198,50 @@ async function watch(o, srcDir, packer, outOf) {
   await new Promise(() => {});
 }
 
+async function runPreview(o) {
+  const src = path.resolve(o._[1] ?? usage('preview needs a preset folder or a .stvis file'));
+  const isDir = fs.statSync(src, { throwIfNoEntry: false })?.isDirectory(), name = path.basename(src).replace(/\.stvis$/, '');
+  for (const [k, min, max] of [['width', 16, 4096], ['height', 16, 4096], ['frames', 1, 64], ['tier', 0, 3], ['start', 0, 1e5]]) {
+    if (o[k] !== undefined && !(+o[k] >= min && +o[k] <= max)) usage(`--${k}: a number from ${min} to ${max}`);
+  }
+  const inside = p => { const r = path.relative(src, p); return isDir && !r.startsWith('..') && !r.startsWith('.stvis') && !path.isAbsolute(r); };
+  if (o.output && inside(path.resolve(o.output))) usage('-o is inside the preset, which packs every picture in it: choose another folder');
+  const out = path.resolve(o.output ?? (inside(path.resolve(name)) ? path.join(src, '.stvis', name) : name)), stvis = isDir ? `${out}.stvis` : src;
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  if (isDir) await build({ ...o, output: stvis });
+  let manifest;
+  try {
+    manifest = JSON.parse(new TextDecoder().decode(unzipSync(new Uint8Array(fs.readFileSync(stvis)))['manifest.json']));
+  } catch (e) { usage(`${src} is no preset folder or .stvis file (${e.message})`); }
+  const slots = Object.create(null); // a colour takes three, each other param one
+  let next = 0;
+  for (const [id, p] of Object.entries(manifest.params ?? {})) { slots[id] = { at: next, color: p?.type === 'color' }; next += p?.type === 'color' ? 3 : 1; }
+  const set = (o.set ?? []).flatMap(kv => {
+    const [id, value] = kv.split('='), p = slots[id], v = !p ? null : p.color ? value?.match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i)?.slice(1).map(h => parseInt(h, 16) / 255) : value && Number.isFinite(+value) ? [+value] : null;
+    if (!v) usage(`--set ${kv}: ${Object.entries(slots).map(([k, q]) => `${k}=${q.color ? '#rrggbb' : 'number'}`).join(', ') || 'this preset has no params'}`);
+    return v.map((x, i) => [p.at + i, x]);
+  });
+  const times = o.at ? o.at.split(',').map(Number)
+    : o.from !== undefined ? Array.from({ length: o.frames }, (_, i) => +o.from + i * (o.to - o.from) / Math.max(1, o.frames - 1)) : null;
+  if (times?.some(t => !(t >= 0 && t < 13))) usage('--at, --from, --to: seconds from 0 to 13');
+  let r;
+  try {
+    r = await (await import('./preview.mjs')).preview(stvis, out, { ...o, set, times, transparent: manifest.transparent, id: manifest.id });
+  } catch (e) {
+    console.error(`ERROR [${e.code ?? 'E_INTERNAL'}] ${e.message}`);
+    if (e.code === 'E_SHADER_COMPILE') for (const d of await wgslDiagnostics(unzipSync(new Uint8Array(fs.readFileSync(stvis))))) console.error(formatDiagnostic(d));
+    process.exit(1);
+  }
+  for (const l of r.lines) console.log(l);
+  console.log(`LOOK AT ${r.sheet}${times ? '' : `: the track, ${r.before ? 'the same moments before your edit, ' : ''}one beat frame by frame, what moved (orange brighter, blue darker)`}; under it the spectrum and the picture's change`);
+  if (r.clip) console.log(`clip with sound: ${r.clip}`);
+  else if (o.clip && !times) console.log('no clip: it needs ffmpeg (on the PATH, or npm install ffmpeg-static)');
+  process.exit(0); // Dawn keeps the event loop alive
+}
+
 const o = parseArgs(process.argv.slice(2));
 if (o._[0] === 'build') await build(o);
+else if (o._[0] === 'preview') await runPreview(o);
 else if (o._[0] === 'verify') {
   const f = path.resolve(o._[1] ?? usage('verify needs a .stvis file'));
   await runVerify(f, o, o.preview ? path.resolve(o.preview) : null);

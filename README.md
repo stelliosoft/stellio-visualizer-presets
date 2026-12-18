@@ -1,6 +1,6 @@
 # Stellio Visualizer Presets (`stvis/1`)
 
-Official source repository for Stellio's built-in `.stvis` music visualizer presets, in two packs: **Dune** and **Classic**. Each folder under [`presets/<pack>/`](presets/) is a standalone `stvis/1` preset source tree (`manifest.json`, GLSL 450 shaders, optional `update.c` WASM module, and optional texture assets) that also serves as a worked example of the `stvis/1` engine.
+Official source repository for Stellio's built-in `.stvis` music visualizer presets, in three packs: **Dune**, **Particles** and **Classic**. Each folder under [`presets/<pack>/`](presets/) is a standalone `stvis/1` preset source tree (`manifest.json`, GLSL 450 shaders, optional `update.c` WASM module, and optional texture assets) that also serves as a worked example of the `stvis/1` engine.
 
 One `.stvis` runs unchanged on Android (OpenGL ES 3; compute needs 3.1+), iOS and macOS (Metal), and the Browser Studio (WebGPU, Chrome only). A preset with `"requires": ["compute"]` fails with `E_GPU_UNSUPPORTED` on a GPU without compute; there is no fallback.
 
@@ -13,6 +13,15 @@ One `.stvis` runs unchanged on Android (OpenGL ES 3; compute needs 3.1+), iOS an
 | [`dune_sand`](presets/dune/dune_sand) | Dune Sand | 393,216 compute-simulated sand grains over a CC0 dune photo (`asset:0`); the dune's ripples, baked offline from the photo into two terrain assets (`presets/dune/shared/bake/`), follow its contours with perspective and flash on bass rises; bass level, bass flux, mids and highs drive a 3x1 feedback `drive` pass (spectrum only, no beat); shaders symlinked into `presets/dune/shared/`; grains thinned per quality tier (`u_quality`) |
 | [`thumper`](presets/dune/thumper) | Thumper | a leaning clockwork thumper (stake, drive spring, weight) ray-marched into a real dune photo seen from the crest ~40 degrees down (two assets), strikes on low-end onsets in the look-ahead spectrum (no beat grid, 0.8 s refractory), a 6x1 feedback `drive` pass, mids and highs blow spindrift off the crest and the sunlit edge, glints round the stake, 2,500 instanced grains |
 | [`dune_lyrics`](presets/dune/dune_lyrics) | Dune Lyrics | the synced lyric line (`lyrics`) written in sand over a CC0 Namib photo (two assets: portrait crop, wide frame); old lines blow away and new ones gather from grains; a soft dusk band under the shown line keeps it legible; feedback targets catch the line change (`diff` 64x16, reduced to `diff2` 8x2) and hold the line that left (`cur`, `hold`); bass, voice band and highs (spectrum only, no beat) drive the ground drift, the line's glow and the dust off the letters |
+
+### Particles ([`presets/particles`](presets/particles))
+
+Glowing particles in the cover's accent colour (`presets/shared/accent.glsl`), moved by the spectrum only. The Palette setting has their own colours, which they also wear without a cover.
+
+| Preset | Name | Engine features demonstrated |
+|---|---|---|
+| [`luminous_particles`](presets/particles/luminous_particles) | Luminous 3D Particles | 4,096 grains in three shells and a spiral galaxy, worked out in the vertex shader: each by its own band, the bass level running outwards through the shells from a 1 s history; trail feedback and bloom |
+| [`pulse_nebula`](presets/particles/pulse_nebula) | Pulse Nebula | 131,072 compute particles in strands: a ring shaped by the circular spectrum, a torn shell, spiral arms and sparks; each strand hears the spectrum as it was when its head passed (`stvis_fft` ago); a 2x1 feedback `drive` pass; tiers thin the particles |
 
 ### Classic ([`presets/classic`](presets/classic))
 
@@ -40,22 +49,22 @@ presets/<pack>/<id>/
 
 ## Packing & Previewing
 
-`stvis-pack` (`tools/stvis-pack/`) packs a preset folder into a `.stvis`: GLSL 450 to GLES 3.00 (render) / 3.10 (compute), Metal MSL, WGSL and GL 4.3 with `sokol-shdc`, and `update.c` to `update.wasm` with clang. Both compilers run as WebAssembly (sokol-shdc built by `tools/stvis-pack/sokol-shdc/build.sh`; clang from the pinned [`@yowasp/clang`](https://yowasp.org/)), so nothing native is installed. Node 20 or newer:
+On macOS, Linux or Windows, Node 20+, in the folder your preset is in:
 
 ```sh
-git clone https://github.com/stelliosoft/stellio-visualizer-presets.git
-cd stellio-visualizer-presets && npm ci
-npx stvis-pack build presets/dune/dune_sand -o dune_sand.stvis
-npx stvis-pack build ./my_preset --watch
+npm install github:stelliosoft/stellio-visualizer-presets
+npx stvis-pack preview my_preset              # packs, then looks: about 6 s
+npx stvis-pack build my_preset -o my.stvis    # packs only
 ```
 
+`preview` draws the preset with the Browser Studio's engine, off screen. It plays 10 s of music, a pause and a new track, prints what the picture does (what the bass, the mids and the highs each change, each beat, the pause, the new cover, jumps, flashes, brightness, text contrast) and writes `<prefix>_sheet.png`: stills, one beat frame by frame, what moved, the spectrum under it, and the same moments before your last edit. `--clip` adds a video with sound (needs ffmpeg). `npx stvis-pack` lists the rest: your own song and cover, chosen moments, a parameter's value, quality tiers, reduced motion. The engine is fetched from stellio.ru and kept in `~/.cache/stvis-pack`; nothing of yours is sent.
+
+`build` (`tools/stvis-pack/`) turns GLSL 450 into GLES 3.00 (render) / 3.10 (compute), Metal MSL, WGSL and GL 4.3 with `sokol-shdc`. Only a preset with an `update.c` needs a C compiler: `clang` is fetched once, for the first one (100 MB).
+
 - **Source inside:** every `.stvis` carries its preset folder under `src/` (manifest, shaders, `update.c`, assets), so anyone can remix it: `unzip x.stvis 'src/*'`. The players never read it.
-- **Errors** point at your own files: `shaders/main.frag.glsl:12:0: error: 'foo' : undeclared identifier [E_SHADER_COMPILE]`. Pasted Shadertoy code gets `hint` lines (`iTime is u_time`). An error in an `#include`d file points at that file's line.
-- **`--watch`** rebuilds on each save and writes `<preset>/.stvis/status.json` (`generation`, `state`, `diagnostics`): an agent edits, waits for the next generation and reads it. Format: [API reference](https://stellio.ru/visualizer) §8.
-- **`--verify`** (with a local `stvis_headless`): every WGSL stage compiled by WebGPU (Dawn, the optional `webgpu`
-  package; a refused one names its GLSL file and line), then 600 headless frames, `preview.webp`, `--sheet` / `--mp4`.
-- A GLSL name WGSL reserves (`target`, `match`, `type`, `ref`, ...) is packed as `w_<name>` in every shader target;
-  `src/` keeps the name as written.
+- **Errors** point at your own files, included ones too: `shaders/main.frag.glsl:12:0: error: 'foo' : undeclared identifier [E_SHADER_COMPILE]`. Pasted Shadertoy code gets `hint` lines (`iTime is u_time`).
+- **`--watch`** rebuilds on each save and writes `<preset>/.stvis/status.json` (`generation`, `state`, `diagnostics`). Format: [API reference](https://stellio.ru/visualizer) §8.
+- **`--verify`** (with a local `stvis_headless`): every WGSL stage compiled by WebGPU, then 600 headless frames, `preview.webp`, `--sheet` / `--mp4`.
 
 The Browser Studio runs this same packer in the page and writes byte-identical files: **Open folder** (Chrome or Edge) rebuilds and renders on each save and adds the first frames' fps, GPU time and `frame.png` to the status; **Remix** opens any preset's `src/`; **New** starts from a template.
 
