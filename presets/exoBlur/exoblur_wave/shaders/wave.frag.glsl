@@ -22,7 +22,7 @@ void main() {
     float motion = u_reduce_motion > 0.5 ? 0.3 : 1.0;
     float swell = sin(6.2831853 * (v_uv.x * 1.5 - u_time * 0.12 * motion))
                 * (0.035 + 0.05 * clamp(u_energy, 0.0, 1.0));
-    float top = h * clamp(0.06 + 0.82 * clamp(eb_curve(v_uv.x), 0.0, 1.0) + swell, 0.0, 1.0);
+    float top = h * clamp(0.06 + 0.94 * clamp(eb_curve(v_uv.x), 0.0, 1.0) + swell, 0.0, 1.0);
     if (u_is_playing < 0.5 && top < 0.5) top = 0.0;
     // area coverage of the fill's top edge in this pixel
     float cov = clamp(top - (px.y - 0.5), 0.0, 1.0);

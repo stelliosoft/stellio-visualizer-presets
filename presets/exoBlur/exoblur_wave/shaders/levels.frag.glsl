@@ -23,7 +23,7 @@ void main() {
     // the texture holds sqrt(peak * 6): back to dB, +3 dB/oct so the treble stands as tall as the bass
     float peak = v * v / 6.0;
     float db = 20.0 * log(peak + 1e-6) / log(10.0) + 3.0 * log2(sqrt(f0 * f1) / 1000.0);
-    float level = u_is_playing > 0.5 ? clamp((db + 52.0) / 42.0, 0.0, 1.0) : 0.0;
+    float level = u_is_playing > 0.5 ? clamp((db + 57.0) / 42.0, 0.0, 1.0) : 0.0;
     float prev = stvis_fetch(u_pass_0, ivec2(i, 0)).r;
     if (!(prev >= 0.0 && prev <= 1.0)) prev = 0.0;
     float dt = clamp(u_dt, 0.0, 0.1);

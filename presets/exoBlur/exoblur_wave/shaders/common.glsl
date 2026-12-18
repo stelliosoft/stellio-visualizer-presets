@@ -1,4 +1,4 @@
-// ExoBlur's ink and ground, shared with ExoBlur Spectrum and Ripple: black at 30 % over clear (u_overlay 1), or over
+// ExoBlur's ink and ground, shared with ExoBlur Spectrum: black at 30 % over clear (u_overlay 1), or over
 // a pastel ground from the cover's palette (u_overlay 0).
 
 #define EB_INK 0.30196078   // 0x4D000000: black at 77/255

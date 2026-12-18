@@ -5,8 +5,8 @@ filled from the bottom, a slow swell rolling under it that grows with the energy
 
 | what | how |
 |---|---|
-| bands | each the loudest of 4 log-bin reads, dB with +3 dB/oct, 42 dB shown; up in 0.05 s, down in 0.22 s |
-| curve | Catmull-Rom through the levels, 6 % floor, 82 % range, swell 3.5..8.5 % of the height, 1.5 waves across |
+| bands | each the loudest of 4 log-bin reads, dB with +3 dB/oct, 42 dB shown from -57 dB; up in 0.05 s, down in 0.22 s |
+| curve | Catmull-Rom through the levels, 6 % floor, 94 % range, as tall as ExoBlur Spectrum on the same audio, swell 3.5..8.5 % of the height, 1.5 waves across |
 | ink | black at 77/255 by covered area: premultiplied over clear at `u_overlay` 1, over the pastel ground at 0 |
 | reduce motion | the swell rolls at 30 % |
 
