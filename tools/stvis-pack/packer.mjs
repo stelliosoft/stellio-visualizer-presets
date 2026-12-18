@@ -2,7 +2,7 @@
 // Validates manifest.json, compiles shaders with sokol-shdc (WebAssembly) and update.c with clang + wasm-ld
 // (YoWASP, WebAssembly), copies the sources into src/, and writes a deterministic ZIP. The same inputs give the
 // same bytes in a browser and in Node.
-import { zipSync } from './fflate.mjs';
+import { unzipSync, zipSync } from './fflate.mjs';
 
 const RENDER_LANGS = [['glsl300es', 'gles300'], ['metal_macos', 'msl'], ['glsl430', 'gl430'], ['wgsl', 'wgsl']];
 const COMPUTE_LANGS = [['glsl310es', 'gles310'], ['metal_macos', 'msl'], ['glsl430', 'gl430'], ['wgsl', 'wgsl']];
@@ -105,6 +105,7 @@ export function validateManifest(m, files) {
   for (const req of ['name', 'author', 'version']) {
     if (typeof m[req] !== 'string' || !m[req]) fail(S, `Missing required string field '${req}'`);
   }
+  if (![undefined, true, false].includes(m.transparent)) fail(S, "'transparent' must be true or false");
   if (!Array.isArray(m.inputs)) fail(S, "Missing required array 'inputs'");
   if (m.wasm !== undefined && m.wasm !== null) {
     if (typeof m.wasm !== 'object' || Array.isArray(m.wasm)) fail(S, "'wasm' must be an object");
@@ -452,11 +453,24 @@ export function createPacker(deps) {
       '@program prog vs fs', ''];
   }
 
+  /** The C and header files of a preset folder that clang reads. */
+  const cFiles = files => Object.keys(files).filter(p => /\.(c|h)$/i.test(p) && isSourcePath(p) && !p.startsWith('include/')).sort();
+
+  /** The update.wasm of a bundle whose src/ holds the same C source, on its word as the players take it; null: another, or none. */
+  function readyWasm(files, bundle) {
+    let entries;
+    try {
+      entries = unzipSync(bundle, { filter: f => /^update\.wasm$|^src\/.*\.(c|h)$/i.test(f.name) && f.originalSize < 4e6 });
+    } catch { return null; } // not a zip
+    const src = Object.fromEntries(Object.entries(entries).filter(([p]) => p.startsWith('src/')).map(([p, b]) => [p.slice(4), b]));
+    const text = f => JSON.stringify(cFiles(f).map(p => [p, dec.decode(bytes(f[p]))]));
+    return entries['update.wasm'] && text(src) === text(files) ? entries['update.wasm'] : null;
+  }
+
   async function compileWasm(files) {
     const runClang = await deps.loadClang();
     let stderr = '';
-    const own = Object.keys(files).filter(p => /\.(c|h)$/i.test(p) && isSourcePath(p) && !p.startsWith('include/'));
-    const fsTree = tree(files, own);
+    const fsTree = tree(files, cFiles(files));
     fsTree.include = { 'stvis_abi.h': bytes(deps.abiHeader) };
     let out = null;
     try {
@@ -483,10 +497,11 @@ export function createPacker(deps) {
 
   /**
    * Packs a preset folder: files = {relative path: string | Uint8Array} (manifest.json, update.c, shaders/...,
-   * assets/...; other files are fine). extra = more root entries (e.g. preview.webp). Throws PackError.
+   * assets/...; other files are fine). extra = more root entries (e.g. preview.webp),
+   * ready = a .stvis whose update.wasm serves while its C source is this one's. Throws PackError.
    * Returns {zip, stage, warnings, timings}.
    */
-  async function pack(files, { extra = {} } = {}) {
+  async function pack(files, { extra = {}, ready = null } = {}) {
     const timings = {};
     const parsed = parseManifest(files['manifest.json']);
     let manifest;
@@ -505,7 +520,8 @@ export function createPacker(deps) {
     if (manifest.wasm) {
       const wpath = manifest.wasm.path ?? 'update.wasm';
       if ('update.c' in files) {
-        const r = await compileWasm(files);
+        const built = ready && readyWasm(files, ready);
+        const r = built ? { wasm: built, warnings: [] } : await compileWasm(files);
         stage[wpath] = r.wasm;
         warnings.push(...r.warnings);
       } else if (wpath in files) {

@@ -122,6 +122,17 @@ test('an export of another signature than stvis_abi.h declares fails at its upda
   assert.match(d.message, /conflicting types for 'stvis_update'/);
 });
 
+test('the C compiler loads only for C source that no ready bundle holds built', async () => {
+  let asked = 0;
+  const p = await nodePacker({ loadClang: async () => { asked++; throw new Error('no compiler'); } });
+  const files = readTree(fixture), { zip } = await packer.pack(files);
+  const shaderOnly = Object.fromEntries(Object.entries(files).filter(([f]) => f !== 'update.c'));
+  await p.pack({ ...shaderOnly, 'manifest.json': enc.encode(JSON.stringify({ ...JSON.parse(dec.decode(files['manifest.json'])), wasm: undefined })) });
+  const again = await p.pack(files, { ready: zip });
+  assert.deepEqual([asked, sha(again.zip)], [0, sha(zip)]);
+  await assert.rejects(p.pack({ ...files, 'update.c': enc.encode(`${dec.decode(files['update.c'])}\n// edited\n`) }, { ready: zip }), /no compiler/);
+});
+
 test('pasted Shadertoy code gets hints', async () => {
   const toy = 'void mainImage(out vec4 fragColor, in vec2 fragCoord) {\n  fragColor = vec4(sin(iTime), 0.0, 0.0, 1.0);\n}\n';
   const e = await errorOf({ 'shaders/main.frag.glsl': toy });
