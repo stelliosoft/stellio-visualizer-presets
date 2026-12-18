@@ -1,0 +1,381 @@
+// stvis-pack preview: plays music into a preset and turns its motion into a picture and a few lines of text, for an
+// agent that sees stills; the clip with sound is for people. Scenes, findings and the sheet's layout are here.
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import { Engine, FPS, RATE } from './engine.mjs';
+import { Sheet, moved, movedGain, thumb } from './sheet.mjs';
+
+const MUSIC = 10, PAUSE = 10, PLAY = 11, NEXT = 12, END = 13; // seconds: the music, then a pause, play, a new track
+const at = t => Math.round(t * FPS);
+
+// ---- sound ---------------------------------------------------------------------------------------------------------
+
+/** The engine's reference track (stvis_reference.c): 128 BPM; calm to 2.2 s, groove to 4.8, build to 5.6, drop to 8.4. */
+function referenceTrack(count) {
+  const out = new Float32Array(count), { sin, exp, PI } = Math, beat = 60 / 128, eighth = beat / 2;
+  const notes = [261.63, 329.63, 392, 523.25];
+  let seed = 1;
+  for (let n = 0; n < count; n++) {
+    const t = n / RATE, s = t % 10;
+    const section = s < 2.2 ? 0.2 + 0.12 * (s / 2.2) : s < 4.8 ? 0.45 + 0.25 * ((s - 2.2) / 2.6)
+      : s < 5.6 ? 0.65 + 0.3 * ((s - 4.8) / 0.8) : s < 8.4 ? 0.95 + 0.05 * sin(s * 2)
+        : 0.95 + (0.18 - 0.95) * Math.min((s - 8.4) / 1.6, 1);
+    const gate = s < 2.1 ? 0.15 : s < 4.8 ? 0.68 : s < 5.6 ? 0.35 : s < 8.4 ? 1 : 0.12;
+    const tb = t % beat, te = t % eighth, th = (t + eighth / 2) % eighth;
+    const kick = gate * exp(-tb * 9) * sin(2 * PI * (45 * tb + 2.5 * (1 - exp(-tb * 30))));
+    const bass = 0.3 * section * (sin(2 * PI * 55 * t) + 0.4 * sin(2 * PI * 110 * t));
+    const arp = 0.22 * section * exp(-te * 6) * sin(2 * PI * notes[Math.floor(t / eighth) & 3] * t);
+    const pad = 0.08 * section * sin(2 * PI * 1318.5 * t + sin(t * 3));
+    seed = (seed * 16807) % 2147483647;
+    const hat = 0.18 * (s > 2.2 && s < 8.6 ? 1 : 0.3) * exp(-th * 60) * (seed / 1073741823 - 1);
+    out[n] = Math.tanh((kick * 0.9 + bass + arp + pad + hat) * 1.2) * 0.8;
+  }
+  return out;
+}
+
+/** x through a 4th-order low pass (high: high pass) at hz. */
+function filter(x, hz, high) {
+  const w = 2 * Math.PI * hz / RATE, c = Math.cos(w), alpha = Math.sin(w) / Math.SQRT2, k = high ? -1 : 1;
+  const b0 = (1 - k * c) / 2 / (1 + alpha), b1 = 2 * k * b0, a1 = -2 * c / (1 + alpha), a2 = (1 - alpha) / (1 + alpha);
+  for (let pass = 0; pass < 2; pass++) {
+    const y = new Float32Array(x.length);
+    for (let n = 0; n < x.length; n++) y[n] = b0 * (x[n] + (x[n - 2] ?? 0)) + b1 * (x[n - 1] ?? 0) - a1 * (y[n - 1] ?? 0) - a2 * (y[n - 2] ?? 0);
+    x = y;
+  }
+  return x;
+}
+
+/** Magnitudes of 64 log bands, 20 Hz to 20 kHz, of the 2048 samples ending at sample `end`. */
+function spectrum(track, end) {
+  const N = 2048, re = new Float32Array(N), im = new Float32Array(N);
+  for (let i = 0, j = 0; i < N; i++) {
+    re[j] = (track[end - N + i] ?? 0) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
+    for (let m = N >> 1; (j ^= m) < m && m; m >>= 1);
+  }
+  for (let len = 2; len <= N; len <<= 1) {
+    for (let k = 0; k < len / 2; k++) {
+      const a = -2 * Math.PI * k / len, c = Math.cos(a), s = Math.sin(a);
+      for (let i = k; i < N; i += len) {
+        const j = i + len / 2, x = re[j] * c - im[j] * s, y = re[j] * s + im[j] * c;
+        re[j] = re[i] - x;
+        im[j] = im[i] - y;
+        re[i] += x;
+        im[i] += y;
+      }
+    }
+  }
+  return Float32Array.from({ length: 64 }, (_, b) => {
+    const lo = 20 * 1000 ** (b / 64), hi = 20 * 1000 ** ((b + 1) / 64);
+    let m = 0;
+    for (let i = Math.max(1, Math.floor(lo * N / RATE)); i <= Math.ceil(hi * N / RATE) && i < N / 2; i++) m = Math.max(m, Math.hypot(re[i], im[i]));
+    return Math.min(1, m / N * 4) ** 0.4;
+  });
+}
+
+/** Times where the low end jumps: the beats a viewer expects to see. */
+function beats(rows) {
+  const low = rows.map(r => r.subarray(6, 20).reduce((s, v) => s + v, 0) / 14), rise = low.map((v, f) => Math.max(0, v - (low[f - 3] ?? v)));
+  const least = 0.35 * Math.max(...rise, 0.05), out = [];
+  for (let f = 6; f < at(MUSIC) - 15; f++) {
+    if (rise[f] >= least && rise[f] >= Math.max(...rise.slice(f - 3, f + 4)) && f - (out.at(-1) ?? -99) > 15) out.push(f);
+  }
+  return out.map(f => f - 3);
+}
+
+function findFfmpeg() {
+  const own = (() => { try { return createRequire(path.join(process.cwd(), 'x.js'))('ffmpeg-static'); } catch { return null; } })();
+  return ['ffmpeg', own].find(f => f && !spawnSync(f, ['-version']).error);
+}
+
+const ffmpeg = findFfmpeg();
+function decode(args, what) {
+  if (!ffmpeg) throw new Error(`${what} needs ffmpeg (on the PATH, or npm install ffmpeg-static)`);
+  const r = spawnSync(ffmpeg, ['-v', 'error', ...args], { maxBuffer: 1 << 30 });
+  if (r.status !== 0) throw new Error(`${what}: ${r.stderr}`);
+  return r.stdout;
+}
+
+/** A file, or a free track of the Studio by a part of its title ("fireworks"), downloaded once. */
+async function readTrack(name, start) {
+  let file = name;
+  if (!fs.existsSync(name)) {
+    const site = 'https://stellio.ru', list = await (await fetch(`${site}/visualizer/studio/tracks/manifest.json`)).json();
+    const hit = list.find(t => `${t.id} ${t.title}`.toLowerCase().includes(name.toLowerCase()));
+    if (!hit) throw new Error(`--audio ${name}: no such file or Studio track (${list.map(t => `${t.title}: ${t.genre}`).join(', ')})`);
+    file = path.join(os.homedir(), '.cache', 'stvis-pack', `${hit.id}.mp3`);
+    if (!fs.existsSync(file)) fs.writeFileSync(file, Buffer.from(await (await fetch(new URL(hit.url, site))).arrayBuffer()));
+  }
+  const b = decode(['-ss', String(start), '-t', String(END + 1), '-i', file, '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], '--audio');
+  return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~3)));
+}
+
+// ---- covers --------------------------------------------------------------------------------------------------------
+
+const COVERS = { // sky top, sky bottom, sun, near hills
+  color: [[40, 60, 140], [250, 150, 90], [255, 230, 160], [60, 30, 70]],
+  next: [[10, 90, 100], [120, 220, 170], [250, 250, 210], [10, 50, 60]],
+  dark: [[4, 4, 10], [30, 14, 26], [120, 40, 40], [2, 2, 4]],
+  light: [[250, 250, 252], [255, 236, 225], [255, 255, 255], [225, 228, 240]],
+};
+
+/** A simple landscape in the named colours, or a picture file cropped to a square. */
+function readCover(name) {
+  if (name === 'none') return null;
+  const n = 512;
+  if (!(name in COVERS)) {
+    return { w: n, h: n, rgba: decode(['-i', name, '-vf', `scale=${n}:${n}:force_original_aspect_ratio=increase,crop=${n}:${n}`, '-frames:v', '1',
+      '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], '--cover') };
+  }
+  const [top, low, sun, hill] = COVERS[name], rgba = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const u = x / n, v = y / n, d = Math.hypot(u - 0.68, v - 0.36);
+    const ridge = 0.66 + 0.06 * Math.sin(u * 7) + 0.03 * Math.sin(u * 19 + 1), far = 0.55 + 0.05 * Math.sin(u * 5 + 2);
+    const s = Math.min(1, Math.max(0, (0.13 - d) * 60)) + 0.35 * Math.exp(-d * 5), f = v > ridge ? 1 : v > far ? 0.55 : 0;
+    for (let c = 0; c < 3; c++) {
+      const sky = top[c] + (low[c] - top[c]) * Math.min(1, v * 1.5), lit = sky + (sun[c] - sky) * Math.min(1, s);
+      rgba[(y * n + x) * 4 + c] = lit + (hill[c] - lit) * f;
+    }
+    rgba[(y * n + x) * 4 + 3] = 255;
+  }
+  return { w: n, h: n, rgba };
+}
+
+/** A playing screen to lay a transparent preset over: ground, cover, title, artist, seek bar, buttons. */
+function playerScreen(w, h, light) {
+  const s = new Sheet(w, h, 0), ink = light ? [20, 20, 26] : [240, 240, 245], dim = light ? [120, 120, 130] : [150, 150, 165];
+  s.rect(0, 0, w, h, light ? [244, 244, 248] : [18, 18, 28]);
+  const u = Math.min(w, h) / 100, at = (x, y, ww, hh, c) => s.rect(Math.round(w / 2 + x * u), Math.round(h * y), Math.round(ww * u), Math.round(hh * u), c);
+  at(-36, 0.14, 72, 72, [196, 110, 80]);
+  at(-30, 0.14, 30, 72, [90, 70, 130]);
+  at(-30, 0.66, 60, 5, ink);
+  at(-20, 0.71, 40, 3, dim);
+  at(-40, 0.78, 80, 1, dim);
+  for (const x of [-25, -5, 15]) at(x, 0.85, 10, 10, ink);
+  return s.px;
+}
+
+/** A frame's premultiplied colour over the screen, in place. */
+function layOver(frame, screen) {
+  for (let i = 0, j = 0; i < frame.length; i += 4, j += 3) {
+    const k = 1 - frame[i + 3] / 255;
+    for (let c = 0; c < 3; c++) frame[i + c] = Math.min(255, frame[i + c] + screen[j + c] * k);
+  }
+}
+
+// ---- what the frames say ---------------------------------------------------------------------------------------------
+
+/** Every 4th pixel each way, RGB: enough to compare frames. */
+function small({ w, h }, frame, step) {
+  const sw = Math.ceil(w / step), sh = Math.ceil(h / step), px = new Uint8Array(sw * sh * 3);
+  let n = 0;
+  for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) for (let c = 0; c < 3; c++) px[n++] = frame[(y * w + x) * 4 + c];
+  return { w: sw, h: sh, px };
+}
+
+const luma = (px, i) => 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+
+/** a to b: the mean change, 0..100, and the share of the picture that visibly changes. */
+function compare(a, b) {
+  const n = a.w * a.h;
+  let sum = 0, seen = 0;
+  for (let i = 0; i < n * 3; i += 3) {
+    const d = Math.max(Math.abs(a.px[i] - b.px[i]), Math.abs(a.px[i + 1] - b.px[i + 1]), Math.abs(a.px[i + 2] - b.px[i + 2]));
+    sum += d;
+    if (d > 5) seen++;
+  }
+  return { change: sum / n / 2.55, share: seen / n * 100 };
+}
+
+const mean = cs => ({ change: cs.reduce((s, c) => s + c.change, 0) / cs.length, share: cs.reduce((s, c) => s + c.share, 0) / cs.length });
+/** How much of the screen a transparent frame covers, and how much of it shows over black and over white (0..100). */
+function cover100(px) {
+  let alpha = 0, dark = 0, light = 0, n = 0;
+  for (let i = 0; i < px.length; i += 16, n++) {
+    const a = px[i + 3], g = (px[i] + px[i + 1] + px[i + 2]) / 3;
+    alpha += a;
+    dark += g;
+    light += Math.max(0, a - g);
+  }
+  return { alpha: alpha / n / 2.55, dark: dark / n / 2.55, light: light / n / 2.55 };
+}
+
+const median = a => [...a].sort((x, y) => x - y)[a.length >> 1] ?? 0;
+const pct = v => `${v < 10 ? v.toFixed(1) : Math.round(v)}%`;
+const effect = c => (c.change < 0.05 ? 'nothing visible' : `changes by ${c.change.toFixed(1)} (of 100)`
+  + (c.share < 1 ? '' : `, ${pct(c.share)} of it visibly`));
+
+/** White or black text over the picture: the contrast 95% of a region reaches. */
+function textContrast(s, from, to) {
+  const lin = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4, ls = [];
+  for (let i = Math.floor(from * s.h) * s.w * 3; i < Math.floor(to * s.h) * s.w * 3; i += 3) ls.push(0.2126 * lin(s.px[i]) + 0.7152 * lin(s.px[i + 1]) + 0.0722 * lin(s.px[i + 2]));
+  ls.sort((x, y) => x - y);
+  return { white: 1.05 / (ls[Math.floor(ls.length * 0.95)] + 0.05), black: (ls[Math.floor(ls.length * 0.05)] + 0.05) / 0.05 };
+}
+
+// ---- the run -----------------------------------------------------------------------------------------------------------
+
+/**
+ * Renders the preset over music and returns the lines to print; writes <out>_sheet.png and <out>_clip.mp4.
+ * o.times: only these seconds, larger, with no clip and no findings.
+ */
+export async function preview(stvis, out, o) {
+  const over = o.transparent && o.over !== 'none';
+  const track = o.audio ? await readTrack(o.audio, o.start ?? 0) : referenceTrack((END + 1) * RATE);
+  const cover = readCover(o.cover ?? 'color'), e = await Engine.open(stvis, o), lines = [];
+  const scene = t => ({ t, reduceMotion: o.reduceMotion, overlay: over, playing: t < PAUSE || t >= PLAY,
+    events: [t < PAUSE ? t + 10 : t < PLAY ? t - PAUSE : t - PLAY, t < NEXT ? t : t - NEXT, 999, 999] });
+  const begin = async () => { // half a second of silence first: the last run's sound must not ring into this one
+    e.cover(cover);
+    e.load(o.set);
+    for (let f = 0; f < FPS / 2; f++) await e.draw(scene(f / FPS), null);
+    e.load(o.set);
+  };
+
+  // What each part of the spectrum does: the same 2.5 s of the track, then without it (half size: only compared)
+  if (!o.times) {
+    e.size(o.width >> 1, o.height >> 1);
+    const cut = track.slice(2.2 * RATE, 5 * RATE), low = filter(cut, 250), high = filter(cut, 4000, true), runs = [];
+    for (const t of [cut, null, filter(cut, 250, true), low.map((v, i) => v + high[i]), filter(cut, 4000)]) {
+      const frames = [];
+      await begin();
+      for (let f = 0; f < 2.5 * FPS; f++) {
+        const px = await e.draw({ ...scene(f / FPS), playing: true }, t);
+        if (f >= FPS / 2 && f % 3 === 0) frames.push(small(e, px, 2));
+      }
+      runs.push(frames);
+    }
+    const [full, ...less] = runs;
+    lines.push(`with no sound, in 1 s: ${effect(compare(less[0][0], less[0][20]))}`);
+    ['all sound', 'the bass (under 250 Hz)', 'the mids', 'the highs (over 4 kHz)'].forEach((name, i) => lines.push(`without ${name}: ${effect(mean(full.map((x, f) => compare(x, less[i][f]))))}`));
+    e.size(o.width, o.height);
+  }
+
+  // The track, then a pause, play and a new track with another cover
+  const rows = Array.from({ length: at(END) }, (_, f) => spectrum(track, Math.round((f / FPS) * RATE) + 1024));
+  const found = beats(rows), strongest = found.filter(f => f > 60).sort((a, b) => rise(b) - rise(a))[0] ?? at(6);
+  function rise(f) { return rows[f + 4].subarray(6, 20).reduce((s, v) => s + v, 0) - rows[f - 2].subarray(6, 20).reduce((s, v) => s + v, 0); }
+  const tops = o.times ?? [...(o.audio ? [1, 3, 5, 7, 9] : [1, 3.2, 5.2, 6.8, 9.6]), PAUSE + 0.8, NEXT + 0.15, NEXT + 0.9];
+  const names = o.times ? [] : [...(o.audio ? ['', '', '', '', ''] : ['calm', 'groove', 'build', 'drop', 'settle']), 'paused', 'new track', ''];
+  const burst = o.times ? [] : Array.from({ length: 8 }, (_, i) => strongest + i * 3);
+  const last = o.times ? at(Math.max(...o.times)) : at(END) - 1, tw = o.times ? Math.min(270, Math.floor(1568 / Math.min(8, tops.length)) - 4) : 192;
+  const clip = !o.times && o.clip && ffmpeg ? startClip(`${out}_clip.mp4`, track, o) : null;
+  const thumbs = new Map(), frames = [], bare = [], screen = over && playerScreen(o.width, o.height, o.over === 'light');
+  await begin();
+  let ms = 0;
+  for (let f = 0; f <= last; f++) {
+    if (f === at(NEXT) && cover) e.cover(readCover('next'));
+    const t0 = performance.now(), px = await e.draw(scene(f / FPS), track);
+    ms += performance.now() - t0;
+    if (over) {
+      if (!o.times && f % 30 === 0) bare.push(cover100(px));
+      layOver(px, screen);
+    }
+    frames.push(small(e, px, 4));
+    if (tops.some(t => at(t) === f) || burst.includes(f)) thumbs.set(f, thumb(px, e.w, e.h, tw));
+    if (clip && !clip.stdin.write(px)) await new Promise(r => clip.stdin.once('drain', r));
+  }
+  if (clip) {
+    clip.stdin.end();
+    await new Promise(r => clip.on('close', r));
+  }
+
+  const change = frames.map((s, f) => f ? compare(frames[f - 1], s).change : 0);
+  if (bare.length) {
+    const m = k => median(bare.map(b => b[k]));
+    lines.push(`above the player (${o.over ?? 'dark'} screen here): covers ${pct(m('alpha'))} of it; adds ${m('dark').toFixed(1)} of 100 to a black screen, takes ${m('light').toFixed(1)} from a white one (0: not seen there)`);
+  }
+  if (!o.times) findings(lines, { frames, change, rows, found, cover, ms: ms / frames.length, width: o.width, height: o.height, engine: e });
+
+  // The last run's frames at the same moments, when there is one
+  const key = crypto.createHash('sha1').update(out).digest('hex').slice(0, 12), memo = path.join(os.tmpdir(), `stvis-preview-${key}.json`);
+  let before = null;
+  if (!o.times) {
+    try { before = JSON.parse(fs.readFileSync(memo, 'utf8')); } catch { /* the first run */ }
+    const same = JSON.stringify([tops, tw, o.width, o.height, o.audio, o.start, o.cover]);
+    const now = tops.map(t => thumbs.get(at(t)));
+    if (before?.same !== same) before = null;
+    fs.writeFileSync(memo, JSON.stringify({ same, thumbs: now.map(t => ({ ...t, rgb: t.rgb.toString('base64') })) }));
+    before = before?.thumbs.map(t => ({ ...t, rgb: Buffer.from(t.rgb, 'base64') }));
+  }
+
+  const th = thumbs.values().next().value.h, cols = Math.min(8, tops.length), line = th + 18;
+  const groups = []; // rows of { label, image }
+  const top = tops.map((t, i) => ({ label: `${+t.toFixed(2)}s ${names[i] ?? ''}`, image: thumbs.get(at(t)) }));
+  for (let i = 0; i < top.length; i += cols) groups.push(top.slice(i, i + cols));
+  if (before) groups.push(before.map((image, i) => ({ label: `before ${+tops[i].toFixed(2)}s`, image })));
+  const gain = movedGain((o.times ? tops.map(at) : burst).map(f => thumbs.get(f)));
+  if (o.times) {
+    for (let i = 0; i < top.length; i += cols) groups.push(top.slice(i, i + cols).map(({ image }, j) => (i + j ? { label: 'moved', image: moved(top[i + j - 1].image, image, gain) } : null)));
+  } else {
+    groups.push(burst.map((f, i) => ({ label: `${(f / FPS).toFixed(2)}s ${i ? '' : 'beat'}`, image: thumbs.get(f) })));
+    groups.push(burst.map((f, i) => (i ? { label: 'moved', image: moved(thumbs.get(burst[i - 1]), thumbs.get(f), gain) } : null)));
+  }
+  const width = Math.max(cols * (tw + 4) - 4, 780), sheet = new Sheet(width, groups.length * line + 150);
+  groups.forEach((g, r) => g.forEach((c, i) => {
+    if (!c) return;
+    sheet.text(i * (tw + 4) + 2, r * line + 3, c.label);
+    sheet.image(i * (tw + 4), r * line + 17, c.image);
+  }));
+  strip(sheet, groups.length * line + 4, rows.slice(0, last + 1), change, o.times ? tops : [...tops, strongest / FPS]);
+  fs.writeFileSync(`${out}_sheet.png`, sheet.png());
+  return { lines, sheet: `${out}_sheet.png`, clip: clip ? `${out}_clip.mp4` : null, before: !!before };
+}
+
+/** The spectrum (low at the bottom) and under it how much the picture changes at each frame, over the same seconds. */
+function strip(sheet, y, rows, change, marks) {
+  const W = sheet.w, n = rows.length, max = Math.max(1, ...change.slice(1).sort((a, b) => b - a).slice(3));
+  const x = t => Math.floor(t * FPS / n * W);
+  for (let i = 0; i < W; i++) {
+    const r = rows[Math.floor(i * n / W)];
+    for (let j = 0; j < 64; j++) sheet.set(i, y + 63 - j, r[j] * 255, r[j] ** 2 * 190, 60 * (1 - r[j]));
+    const c = Math.max(...change.slice(Math.floor(i * n / W), Math.floor((i + 1) * n / W) + 1)), bar = Math.min(50, Math.round(c / max * 50));
+    sheet.rect(i, y + 118 - bar, 1, bar, [110, 200, 255]);
+  }
+  marks.forEach(t => sheet.rect(x(t), y, 1, 118, [120, 255, 120]));
+  for (let s = 0; s < n / FPS; s++) sheet.text(x(s) + 2, y + 124, `${s}s`);
+  sheet.text(4, y + 2, 'spectrum', [255, 255, 255], 1);
+  sheet.text(4, y + 68, 'picture change', [255, 255, 255], 1);
+}
+
+function startClip(file, track, o) {
+  const sound = path.join(os.tmpdir(), `stvis_${process.pid}.f32`), heard = track.slice(0, END * RATE);
+  heard.fill(0, PAUSE * RATE, PLAY * RATE);
+  fs.writeFileSync(sound, Buffer.from(heard.buffer));
+  const p = spawn(ffmpeg, ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${o.width}x${o.height}`, '-r', String(FPS), '-i', '-',
+    '-f', 'f32le', '-ar', String(RATE), '-ac', '1', '-i', sound, '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264', '-preset', 'veryfast',
+    '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', file], { stdio: ['pipe', 'inherit', 'inherit'] });
+  p.on('close', () => fs.rmSync(sound, { force: true }));
+  return p;
+}
+
+function findings(lines, { frames, change, rows, found, cover, ms, width, height, engine }) {
+  const bright = frames.map(s => { let v = 0; for (let i = 0; i < s.px.length; i += 3) v += luma(s.px, i); return v / (s.px.length / 3) / 2.55; });
+  if (found.length) {
+    const c = found.map(f => { let best = { change: 0, share: 0, after: 0 }; for (let k = 2; k <= 16; k += 2) { const x = compare(frames[f], frames[f + k]); if (x.change > best.change) best = { ...x, after: k / FPS }; } return best; });
+    lines.push(`each beat of the track (${found.length} found, the middle one): ${effect({ change: median(c.map(x => x.change)), share: median(c.map(x => x.share)) })}, most ${median(c.map(x => x.after)).toFixed(2)} s after it`);
+  }
+  lines.push(`paused: ${effect(compare(frames[at(PAUSE + 0.5)], frames[at(PLAY) - 1]))} in the last 0.5 s`);
+  if (cover) lines.push(`new cover: ${effect(compare(frames[at(NEXT) - 1], frames[at(NEXT)]))} in its first frame`);
+  // a jump: far over the frames around it while the sound stays even
+  const flux = rows.map((r, f) => (f ? r.reduce((s, v, i) => s + Math.abs(v - rows[f - 1][i]), 0) : 0)), even = median(flux);
+  const near = f => [at(PAUSE), at(PLAY), at(NEXT)].some(b => f >= b - 1 && f < b + 12) || Math.max(...flux.slice(Math.max(0, f - 6), f + 4)) > 1.5 * even;
+  const jumps = change.map((c, f) => (f > 30 && c > 2 && c > 8 * median(change.slice(f - 12, f + 13)) && !near(f) ? f : 0)).filter(Boolean);
+  if (jumps.length) lines.push(`JUMPS with nothing in the sound to explain them at ${jumps.slice(0, 8).map(f => `${(f / FPS).toFixed(2)} s`).join(', ')}`);
+  // flashes: the whole picture up and down by 10 or more
+  let flashes = 0, from = bright[0], dir = 0;
+  const times = [];
+  bright.forEach((v, f) => { if (Math.abs(v - from) >= 10 && Math.sign(v - from) !== dir) { dir = Math.sign(v - from); from = v; times.push(f); } else if (Math.sign(v - from) === dir) from = v; });
+  times.forEach((f, i) => { flashes = Math.max(flashes, times.filter((g, j) => j >= i && g < f + FPS).length / 2); });
+  if (flashes > 3) lines.push(`FLASHES: ${flashes} a second (3 is the safe limit)`);
+  const mid = frames[at(6)], dark = frames.map(s => { let n = 0; for (let i = 0; i < s.px.length; i += 3) n += luma(s.px, i) < 8; return n / (s.px.length / 3) * 100; });
+  lines.push(`brightness ${Math.round(median(bright))} of 100; ${pct(median(dark))} of the picture is black`);
+  const c = [[0, 0.33], [0.33, 0.67], [0.67, 1]].map(([a, b]) => textContrast(mid, a, b));
+  lines.push(`text over it, contrast (4.5 reads well): white ${c.map(x => x.white.toFixed(1)).join(' / ')}, black ${c.map(x => x.black.toFixed(1)).join(' / ')} (top / middle / bottom)`);
+  const stats = engine.M._malloc(15 * 8);
+  engine.M._stvis_web_get_stats(stats);
+  lines.push(`${ms.toFixed(1)} ms a frame at ${width} x ${height} on this machine (${engine.gpuName}), reading it back included; ${(engine.M.HEAPF64[(stats >> 3) + 2] / 1048576).toFixed(1)} MB of 64 MB GPU memory`);
+}

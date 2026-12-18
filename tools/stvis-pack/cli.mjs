@@ -2,6 +2,7 @@
 // stvis-pack: packs a preset folder into a .stvis (the same packer as the Browser Studio) and verifies one headlessly.
 //   stvis-pack build <preset_dir> [-o out.stvis] [--watch] [--verify [--frames 600] [--width 540] [--height 960]
 //                    [--sheet out.png] [--mp4 out.mp4] [--headless path]]
+//   stvis-pack preview <preset_dir | preset.stvis> [-o prefix] ...   (preview.mjs: stills, what moved, what the music does)
 //   stvis-pack verify <preset.stvis> [--preview out.webp] [--sheet out.png] [--mp4 out.mp4] [--frames 600] ...
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,19 +15,31 @@ import { nodePacker, readTree } from './node.mjs';
 const USAGE = `usage:
   stvis-pack build <preset_dir> [-o out.stvis] [--watch] [--verify] [--frames N] [--width W] [--height H]
                    [--sheet out.png] [--mp4 out.mp4] [--headless path/to/stvis_headless]
+  stvis-pack preview <preset_dir | preset.stvis> [-o prefix]
+                   packs, plays 10 s of music, a pause and a new track; prints what the picture does and writes
+                   <prefix>_sheet.png (stills, what moved, the spectrum); --clip: also <prefix>_clip.mp4 with sound
+                   only some moments: --at 3.2,4.5 | --from 3 --to 4 --frames 12
+                   conditions: --audio <file | part of a Studio track's title> --start SEC
+                   --cover <file | color | dark | light | none> --set param=value (repeat) --tier 0..3
+                   --over <dark | light | none> (a transparent preset's screen) --reduce-motion --width W --height H
   stvis-pack verify <preset.stvis> [--preview out.webp] [--sheet out.png] [--mp4 out.mp4] [--frames N]
                     [--width W] [--height H] [--headless path]`;
 
 function parseArgs(argv) {
-  const opts = { _: [], frames: 600, width: 540, height: 960 };
+  const opts = { _: [], frames: argv[0] === 'preview' ? 8 : 600, width: 540, height: 960 };
   const valued = { '-o': 'output', '--output': 'output', '--frames': 'frames', '--width': 'width', '--height': 'height',
-    '--sheet': 'sheet', '--mp4': 'mp4', '--headless': 'headless', '--preview': 'preview' };
+    '--sheet': 'sheet', '--mp4': 'mp4', '--headless': 'headless', '--preview': 'preview', '--audio': 'audio', '--start': 'start', '--cover': 'cover',
+    '--engine': 'engine',
+    '--at': 'at', '--from': 'from', '--to': 'to', '--tier': 'tier', '--over': 'over' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a in valued) {
       if (i + 1 >= argv.length) usage(`${a} needs a value`);
-      opts[valued[a]] = ['frames', 'width', 'height'].includes(valued[a]) ? parseInt(argv[++i], 10) : argv[++i];
-    } else if (a === '--watch' || a === '--verify') opts[a.slice(2)] = true;
+      opts[valued[a]] = ['frames', 'width', 'height', 'tier'].includes(valued[a]) ? parseInt(argv[++i], 10) : argv[++i];
+    } else if (a === '--set') (opts.set ??= []).push(argv[++i] ?? usage('--set needs param=value'));
+    else if (a === '--clip') opts.clip = true;
+    else if (a === '--reduce-motion') opts.reduceMotion = true;
+    else if (a === '--watch' || a === '--verify') opts[a.slice(2)] = true;
     else if (a === '-h' || a === '--help') usage();
     else if (a.startsWith('-')) usage(`unknown option ${a}`);
     else opts._.push(a);
@@ -184,8 +197,41 @@ async function watch(o, srcDir, packer, outOf) {
   await new Promise(() => {});
 }
 
+async function runPreview(o) {
+  const src = path.resolve(o._[1] ?? usage('preview needs a preset folder or a .stvis file'));
+  let stvis = src;
+  if (fs.statSync(src, { throwIfNoEntry: false })?.isDirectory()) {
+    stvis = path.resolve(`${path.basename(src)}.stvis`);
+    await build({ ...o, output: stvis });
+  }
+  const manifest = JSON.parse(new TextDecoder().decode(unzipSync(new Uint8Array(fs.readFileSync(stvis)))['manifest.json']));
+  const params = Object.keys(manifest.params ?? {}); // their order is their index
+  const set = (o.set ?? []).map(kv => {
+    const [id, value] = kv.split('='), i = params.indexOf(id);
+    if (i < 0 || !Number.isFinite(Number(value))) usage(`--set ${kv}: params are ${params.join(', ') || 'none'}, values numbers`);
+    return [i, Number(value)];
+  });
+  const times = o.at ? o.at.split(',').map(Number)
+    : o.from !== undefined ? Array.from({ length: o.frames }, (_, i) => +o.from + i * (o.to - o.from) / Math.max(1, o.frames - 1)) : null;
+  if (times?.some(t => !(t >= 0 && t < 13))) usage('--at, --from, --to: seconds from 0 to 13');
+  let r;
+  try {
+    r = await (await import('./preview.mjs')).preview(stvis, path.resolve(o.output ?? stvis.replace(/\.stvis$/, '')), { ...o, set, times, transparent: manifest.transparent });
+  } catch (e) {
+    console.error(`ERROR [${e.code ?? 'E_INTERNAL'}] ${e.message}`);
+    if (e.code === 'E_SHADER_COMPILE') for (const d of await wgslDiagnostics(unzipSync(new Uint8Array(fs.readFileSync(stvis))))) console.error(formatDiagnostic(d));
+    process.exit(1);
+  }
+  for (const l of r.lines) console.log(l);
+  console.log(`LOOK AT ${r.sheet}${times ? '' : `: the track, ${r.before ? 'the same moments before your edit, ' : ''}one beat frame by frame, what moved (orange brighter, blue darker)`}; under it the spectrum and the picture's change`);
+  if (r.clip) console.log(`clip with sound: ${r.clip}`);
+  else if (o.clip && !times) console.log('no clip: it needs ffmpeg (on the PATH, or npm install ffmpeg-static)');
+  process.exit(0); // Dawn keeps the event loop alive
+}
+
 const o = parseArgs(process.argv.slice(2));
 if (o._[0] === 'build') await build(o);
+else if (o._[0] === 'preview') await runPreview(o);
 else if (o._[0] === 'verify') {
   const f = path.resolve(o._[1] ?? usage('verify needs a .stvis file'));
   await runVerify(f, o, o.preview ? path.resolve(o.preview) : null);

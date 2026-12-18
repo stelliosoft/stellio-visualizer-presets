@@ -40,22 +40,22 @@ presets/<pack>/<id>/
 
 ## Packing & Previewing
 
-`stvis-pack` (`tools/stvis-pack/`) packs a preset folder into a `.stvis`: GLSL 450 to GLES 3.00 (render) / 3.10 (compute), Metal MSL, WGSL and GL 4.3 with `sokol-shdc`, and `update.c` to `update.wasm` with clang. Both compilers run as WebAssembly (sokol-shdc built by `tools/stvis-pack/sokol-shdc/build.sh`; clang from the pinned [`@yowasp/clang`](https://yowasp.org/)), so nothing native is installed. Node 20 or newer:
+On macOS, Linux or Windows, Node 20+, in the folder your preset is in:
 
 ```sh
-git clone https://github.com/stelliosoft/stellio-visualizer-presets.git
-cd stellio-visualizer-presets && npm ci
-npx stvis-pack build presets/dune/dune_sand -o dune_sand.stvis
-npx stvis-pack build ./my_preset --watch
+npm install github:stelliosoft/stellio-visualizer-presets
+npx stvis-pack preview my_preset              # packs, then looks: about 6 s
+npx stvis-pack build my_preset -o my.stvis    # packs only
 ```
 
+`preview` draws the preset with the Browser Studio's engine, off screen. It plays 10 s of music, a pause and a new track, prints what the picture does (what the bass, the mids and the highs each change, each beat, the pause, the new cover, jumps, flashes, brightness, text contrast) and writes `<prefix>_sheet.png`: stills, one beat frame by frame, what moved, the spectrum under it, and the same moments before your last edit. `--clip` adds a video with sound (needs ffmpeg). `npx stvis-pack` lists the rest: your own song and cover, chosen moments, a parameter's value, quality tiers, reduced motion. The engine is fetched from stellio.ru and kept in `~/.cache/stvis-pack`; nothing of yours is sent.
+
+`build` (`tools/stvis-pack/`) turns GLSL 450 into GLES 3.00 (render) / 3.10 (compute), Metal MSL, WGSL and GL 4.3 with `sokol-shdc`. Only a preset with an `update.c` needs a C compiler: `clang` is fetched once, for the first one (100 MB).
+
 - **Source inside:** every `.stvis` carries its preset folder under `src/` (manifest, shaders, `update.c`, assets), so anyone can remix it: `unzip x.stvis 'src/*'`. The players never read it.
-- **Errors** point at your own files: `shaders/main.frag.glsl:12:0: error: 'foo' : undeclared identifier [E_SHADER_COMPILE]`. Pasted Shadertoy code gets `hint` lines (`iTime is u_time`). An error in an `#include`d file points at that file's line.
-- **`--watch`** rebuilds on each save and writes `<preset>/.stvis/status.json` (`generation`, `state`, `diagnostics`): an agent edits, waits for the next generation and reads it. Format: [API reference](https://stellio.ru/visualizer) §8.
-- **`--verify`** (with a local `stvis_headless`): every WGSL stage compiled by WebGPU (Dawn, the optional `webgpu`
-  package; a refused one names its GLSL file and line), then 600 headless frames, `preview.webp`, `--sheet` / `--mp4`.
-- A GLSL name WGSL reserves (`target`, `match`, `type`, `ref`, ...) is packed as `w_<name>` in every shader target;
-  `src/` keeps the name as written.
+- **Errors** point at your own files, included ones too: `shaders/main.frag.glsl:12:0: error: 'foo' : undeclared identifier [E_SHADER_COMPILE]`. Pasted Shadertoy code gets `hint` lines (`iTime is u_time`).
+- **`--watch`** rebuilds on each save and writes `<preset>/.stvis/status.json` (`generation`, `state`, `diagnostics`). Format: [API reference](https://stellio.ru/visualizer) §8.
+- **`--verify`** (with a local `stvis_headless`): every WGSL stage compiled by WebGPU, then 600 headless frames, `preview.webp`, `--sheet` / `--mp4`.
 
 The Browser Studio runs this same packer in the page and writes byte-identical files: **Open folder** (Chrome or Edge) rebuilds and renders on each save and adds the first frames' fps, GPU time and `frame.png` to the status; **Remix** opens any preset's `src/`; **New** starts from a template.
 

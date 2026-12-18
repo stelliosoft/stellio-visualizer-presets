@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Writes the packer for the Browser Studio into <out_dir> (the Studio's packer/): worker.mjs, packer.mjs, fflate.mjs,
-// preludes, stvis_abi.h, sokol-shdc and the pinned YoWASP clang (from node_modules: run `npm ci` first) with a header
+// preludes, stvis_abi.h, sokol-shdc and the pinned YoWASP clang with a header
 // tar trimmed to the 50 builtin headers a -nostdlib wasm32 build can include. Files over 64 KB are written only as
 // brotli `<name>.br` (the site serves them with Content-Encoding: br); --raw writes the plain files as well.
 // Brotli output is cached in ~/.cache/stellio-stvis/br/ (quality 11 on the 74 MB clang takes minutes).
@@ -9,8 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { clangPackage } from './node.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -18,8 +18,7 @@ const raw = args.includes('--raw');
 const out = path.resolve(args.find(a => !a.startsWith('--')) ?? '');
 if (!args.find(a => !a.startsWith('--'))) { console.error('usage: bundle_web.mjs <out_dir> [--raw]'); process.exit(2); }
 
-const require = createRequire(import.meta.url);
-const clangPkg = path.dirname(path.dirname(require.resolve('@yowasp/clang')));
+const clangPkg = clangPackage();
 const clangVersion = JSON.parse(fs.readFileSync(path.join(clangPkg, 'package.json'), 'utf8')).version;
 const cacheDir = path.join(os.homedir(), '.cache', 'stellio-stvis', 'br');
 

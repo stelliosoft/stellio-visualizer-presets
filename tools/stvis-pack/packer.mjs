@@ -105,6 +105,7 @@ export function validateManifest(m, files) {
   for (const req of ['name', 'author', 'version']) {
     if (typeof m[req] !== 'string' || !m[req]) fail(S, `Missing required string field '${req}'`);
   }
+  if (![undefined, true, false].includes(m.transparent)) fail(S, "'transparent' must be true or false");
   if (!Array.isArray(m.inputs)) fail(S, "Missing required array 'inputs'");
   if (m.wasm !== undefined && m.wasm !== null) {
     if (typeof m.wasm !== 'object' || Array.isArray(m.wasm)) fail(S, "'wasm' must be an object");
