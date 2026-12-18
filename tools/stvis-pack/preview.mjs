@@ -145,14 +145,20 @@ function readCover(name) {
   return { w: n, h: n, rgba };
 }
 
+/** The cover's place on the sample screen: x, y, side. */
+function coverAt(w, h) {
+  const side = Math.round(Math.min(0.72 * Math.min(w, h), h * 0.48));
+  return [(w - side) >> 1, Math.round(h * 0.12), side];
+}
+
 /** A playing screen to lay a transparent preset over: ground, the cover (null: none), title, artist, seek bar, buttons. */
 function playerScreen(w, h, light, cover) {
   const s = new Sheet(w, h, 0), ink = light ? [20, 20, 26] : [240, 240, 245], dim = light ? [120, 120, 130] : [150, 150, 165];
   s.rect(0, 0, w, h, light ? [244, 244, 248] : [18, 18, 28]);
   const u = Math.min(w, h) / 100, at = (x, y, ww, hh, c) => s.rect(Math.round(w / 2 + x * u), Math.round(h * y), Math.round(ww * u), Math.round(hh * u), c);
-  const side = Math.round(Math.min(72 * u, h * 0.48)), k = Math.max(1, Math.round(u));
-  if (cover) s.image((w - side) >> 1, Math.round(h * 0.12), thumb(cover.rgba, cover.w, cover.h, side));
-  else at(-36, 0.12, 72, side / u, light ? [225, 225, 232] : [34, 34, 48]);
+  const [x0, y0, side] = coverAt(w, h), k = Math.max(1, Math.round(u));
+  if (cover) s.image(x0, y0, thumb(cover.rgba, cover.w, cover.h, side));
+  else s.rect(x0, y0, side, side, light ? [225, 225, 232] : [34, 34, 48]);
   s.text(Math.round(w / 2 - 10 * 2.5 * k), Math.round(h * 0.66), 'Song title', ink, k);
   s.text(Math.round(w / 2 - 11 * 2.5 * k * 0.7), Math.round(h * 0.71), 'Artist name', dim, Math.max(1, Math.round(k * 0.7)));
   at(-40, 0.78, 80, 1, dim);
@@ -265,10 +271,11 @@ export async function preview(stvis, out, o) {
   const over = o.transparent && o.over !== 'none';
   const track = o.audio ? await readTrack(o.audio, o.start ?? 0) : referenceTrack((END + 1) * RATE);
   const cover = readCover(o.cover ?? 'color'), e = await Engine.open(stvis, o), lines = [], whole = [];
-  const scene = t => ({ t, reduceMotion: o.reduceMotion, overlay: over, playing: t < PAUSE || t >= PLAY,
+  const [x0, y0, side] = coverAt(o.width, o.height), light = over && o.over === 'light';
+  const scene = t => ({ t, reduceMotion: o.reduceMotion, overlay: over, coverRect: over ? [x0 / o.width, y0 / o.height, side / o.width, side / o.height] : undefined, playing: t < PAUSE || t >= PLAY,
     events: [t < PAUSE ? t + 10 : t < PLAY ? t - PAUSE : t - PLAY, t < NEXT ? t : t - NEXT, 999, 999] });
   const begin = async () => { // half a second of silence first: the last run's sound must not ring into this one
-    e.cover(cover);
+    e.cover(cover, light);
     e.load(o.set);
     for (let f = 0; f < FPS / 2; f++) await e.draw(scene(f / FPS), null);
     e.load(o.set);
@@ -283,7 +290,7 @@ export async function preview(stvis, out, o) {
     const from = starts.reduce((a, b) => (loud(track.subarray(b, b + len)) > loud(track.subarray(a, a + len)) ? b : a));
     const cut = track.slice(from, from + len), low = filter(cut, 250), high = filter(cut, 4000, true), mid = cut.map((v, i) => v - low[i] - high[i]);
     if (!loud(cut)) throw new Error('this stretch of the track is silent');
-    const runs = [], still = [], half = over && playerScreen(e.w, e.h, o.over === 'light', cover);
+    const runs = [], still = [], half = over && playerScreen(e.w, e.h, light, cover);
     // the first run only warms up: it differs a little from every later one
     for (const t of [cut, cut, null, cut.map((v, i) => v - low[i]), cut.map((v, i) => v - mid[i]), cut.map((v, i) => v - high[i])]) {
       const frames = [];
@@ -322,23 +329,23 @@ export async function preview(stvis, out, o) {
   const burst = o.times ? [] : Array.from({ length: 8 }, (_, i) => strongest + i * 3);
   const last = o.times ? at(Math.max(...o.times)) : at(END) - 1;
   const clip = !o.times && o.clip && ffmpeg ? startClip(`${out}_clip.mp4`, track, o) : null;
-  const thumbs = new Map(), frames = [], bare = [], light = [];
-  let screen = over && playerScreen(o.width, o.height, o.over === 'light', cover), trail = null;
+  const thumbs = new Map(), frames = [], bare = [], own = [];
+  let screen = over && playerScreen(o.width, o.height, light, cover), trail = null;
   await begin();
   let ms = 0;
   for (let f = 0; f <= last; f++) {
-    if (f === at(NEXT) && cover) e.cover(readCover('next'));
-    if (f === at(NEXT) + 1 && cover && over) screen = playerScreen(o.width, o.height, o.over === 'light', readCover('next')); // a frame late: the first one shows the preset's own jump
+    if (f === at(NEXT) && cover) e.cover(readCover('next'), light);
+    if (f === at(NEXT) + 1 && cover && over) screen = playerScreen(o.width, o.height, light, readCover('next')); // a frame late: the first one shows the preset's own jump
     const t0 = performance.now(), px = await e.draw(scene(f / FPS), track);
     ms += performance.now() - t0;
     if (over) {
-      if (!o.times) light.push(cover100(px));
-      if (f % 30 === 0 && !o.times) bare.push(light.at(-1));
+      if (!o.times) own.push(cover100(px));
+      if (f % 30 === 0 && !o.times) bare.push(own.at(-1));
       layOver(px, screen);
     }
     if (!o.times && alone > 1 && f >= strongest && f <= strongest + FPS) { // what moves by itself: its paths
       const t = thumb(px, e.w, e.h, tw);
-      trail = trail ? { ...t, rgb: t.rgb.map((v, i) => (over && o.over === 'light' ? Math.min : Math.max)(v, trail.rgb[i])) } : t;
+      trail = trail ? { ...t, rgb: t.rgb.map((v, i) => (light ? Math.min : Math.max)(v, trail.rgb[i])) } : t;
     }
     frames.push(small(e, px, 4));
     if (tops.some(t => at(t) === f) || burst.includes(f)) thumbs.set(f, thumb(px, e.w, e.h, tw));
@@ -361,7 +368,7 @@ export async function preview(stvis, out, o) {
     const m = k => median(bare.map(b => b[k]));
     lines.push(`above the player (${o.over ?? 'dark'} screen here): covers ${pct(m('alpha'))} of it; adds ${m('dark').toFixed(1)} of 100 to a black screen, takes ${m('light').toFixed(1)} from a white one (0: not seen there)`);
   }
-  if (!o.times) findings(lines, { alone, light, calm: !o.audio, frames, change, rows, found, cover, ms: ms / frames.length, width: o.width, height: o.height, engine: e });
+  if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, ms: ms / frames.length, width: o.width, height: o.height, engine: e });
 
   // The last run's frames at the same moments, when there is one
   const key = crypto.createHash('sha1').update(out).digest('hex').slice(0, 12), memo = path.join(os.tmpdir(), `stvis-preview-${key}.json`);
@@ -427,9 +434,9 @@ function startClip(file, track, o) {
   return p;
 }
 
-function findings(lines, { alone, light, calm, frames, change, rows, found, cover, ms, width, height, engine }) {
+function findings(lines, { alone, cov, calm, frames, change, rows, found, cover, ms, width, height, engine }) {
   const bright = frames.map(s => { let v = 0; for (let i = 0; i < s.px.length; i += 3) v += luma(s.px, i); return v / (s.px.length / 3) / 2.55; });
-  const own = light.length ? light.map(l => l.dark) : bright; // the preset's own light, without the sample screen
+  const own = cov.length ? cov.map(l => l.dark) : bright; // the preset's own light, without the sample screen
   if (found.length) {
     const mid = (list, k) => median(list.map(x => x[k])), c = found.map(f => most(frames, f));
     lines.push(`each beat (${found.length} found, the middle one): ${effect({ change: mid(c, 'change'), share: mid(c, 'share') })}, most ${mid(c, 'after').toFixed(2)} s after it; with no sound, in the same time: ${alone.toFixed(1)}`);
@@ -456,7 +463,7 @@ function findings(lines, { alone, light, calm, frames, change, rows, found, cove
   bright.forEach((v, f) => { if (Math.abs(v - from) >= 10 && Math.sign(v - from) !== dir) { dir = Math.sign(v - from); from = v; times.push(f); } else if (Math.sign(v - from) === dir) from = v; });
   times.forEach((f, i) => { flashes = Math.max(flashes, times.filter((g, j) => j >= i && g < f + FPS).length / 2); });
   if (flashes > 3) lines.push(`FLASHES: ${flashes} a second (3 is the safe limit)`);
-  if (!light.length) { // over the player both would speak of the sample screen
+  if (!cov.length) { // over the player both would speak of the sample screen
     const mid = frames[at(6)], dark = frames.map(s => { let n = 0; for (let i = 0; i < s.px.length; i += 3) n += luma(s.px, i) < 8; return n / (s.px.length / 3) * 100; });
     lines.push(`brightness ${Math.round(median(bright))} of 100; ${pct(median(dark))} of the picture is black`);
     const c = [[0, 0.33], [0.33, 0.67], [0.67, 1]].map(([a, b]) => textContrast(mid, a, b));

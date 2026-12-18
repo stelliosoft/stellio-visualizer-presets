@@ -133,14 +133,15 @@ export class Engine {
     for (const [i, v] of params) this.M._stvis_web_set_param(i, v);
   }
 
-  /** cover: { rgba, w, h } or null; the palette follows it as in the app. */
-  cover(cover, skin = 'classic') {
+  /** cover: { rgba, w, h } or null; the palette follows it as in the app, its ground the player's (light: a light screen). */
+  cover(cover, light = false) {
     if (cover) {
       const p = this.upload(cover.rgba);
       this.M._stvis_web_set_cover(p, cover.w, cover.h);
       this.M._free(p);
     } else this.M._stvis_web_set_cover(0, 0, 0);
-    this.palette = this.Palette.of(cover ? this.Palette.average(cover.rgba, cover.w, cover.h) : null, skin, 0).floats;
+    this.palette = this.Palette.of(cover ? this.Palette.average(cover.rgba, cover.w, cover.h) : null, 'classic', 0).floats;
+    if (light) this.palette = [...this.palette.slice(0, 12), 0.9047, 0.9047, 0.9387, 0]; // #F4F4F8, linear, as a light skin's
   }
 
   lyrics(rgba, w, h) {
@@ -149,14 +150,14 @@ export class Engine {
     this.M._free(p);
   }
 
-  /** One frame at s.t seconds (s: the moment's { t, playing, events, reduceMotion, overlay }) over track, mono PCM or null. */
+  /** One frame at s.t seconds (s: the moment's { t, playing, events, reduceMotion, overlay, coverRect }) over track, mono PCM or null. */
   async draw(s, track) {
     const { M, w, h, pitch, read, device } = this;
     const end = Math.round(s.t * RATE) + AHEAD, win = new Float32Array(WINDOW), from = end - WINDOW;
     if (track && s.playing) win.set(track.subarray(Math.max(0, from), Math.max(0, Math.min(end, track.length))), Math.max(0, -from));
     M.HEAPF32.set(win, this.pcm >> 2);
     M.HEAPF32.set([s.t, 1 / FPS, s.pos ?? s.t, 180, s.playing ? 1 : 0, 1, 0, ...s.events, 0, 0, 1, 1, ...this.palette,
-      (s.t / 4) % 1, 1, 2, 0, 0, 1, 1, s.reduceMotion ? 1 : 0, s.overlay ? 1 : 0], this.state >> 2);
+      (s.t / 4) % 1, 1, 2, ...(s.coverRect ?? [0, 0, 1, 1]), s.reduceMotion ? 1 : 0, s.overlay ? 1 : 0], this.state >> 2);
     M._stvis_web_set_frame_state(this.state, STATE_FLOATS);
     M._stvis_web_push_pcm(this.pcm, WINDOW, 1, RATE, AHEAD, 1 / FPS, 1);
     this.beat[0]++;
