@@ -14,5 +14,10 @@ the spectrum only, never the beat.
 
 ## Colour
 
-`accent_ease` and the shade table in `update.c` are the C twin of `presets/shared/accent.glsl`: the accent eases over
-0.35 s at a track change, the shade follows the shell, the limb and a slow drift.
+`presets/shared/accent.glsl`: the accent eases over 0.35 s at a track change, the shade follows the shell, the limb
+and a slow drift.
+
+## Passes
+
+`drive` keeps the state (clock, spin, smoothed bands, eased accent, the 1 s bass history) in a 64x3 feedback target;
+`particles.vert` works out each of the 4,096 grains from it, with no buffer and no WASM.

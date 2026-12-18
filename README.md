@@ -20,8 +20,8 @@ Glowing particles in the cover's accent colour (`presets/shared/accent.glsl`), m
 
 | Preset | Name | Engine features demonstrated |
 |---|---|---|
-| [`luminous_particles`](presets/particles/luminous_particles) | Luminous 3D Particles | 4,096 grains in three shells and a spiral galaxy, moved in C (`update.c`, WASM instances): each by its own band, the bass level running outwards through the shells from a 1 s history; trail feedback and bloom |
-| [`pulse_nebula`](presets/particles/pulse_nebula) | Pulse Nebula | 262,144 compute particles in strands: a ring shaped by the circular spectrum, a torn shell, spiral arms and sparks; each strand hears the spectrum as it was when its head passed (`stvis_fft` ago); a 2x1 feedback `drive` pass; tiers thin the particles |
+| [`luminous_particles`](presets/particles/luminous_particles) | Luminous 3D Particles | 4,096 grains in three shells and a spiral galaxy, worked out in the vertex shader: each by its own band, the bass level running outwards through the shells from a 1 s history; trail feedback and bloom |
+| [`pulse_nebula`](presets/particles/pulse_nebula) | Pulse Nebula | 131,072 compute particles in strands: a ring shaped by the circular spectrum, a torn shell, spiral arms and sparks; each strand hears the spectrum as it was when its head passed (`stvis_fft` ago); a 2x1 feedback `drive` pass; tiers thin the particles |
 
 ### Classic ([`presets/classic`](presets/classic))
 

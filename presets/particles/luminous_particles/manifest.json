@@ -11,26 +11,27 @@
     "color_mode": { "type": "choice", "default": 0, "options": ["Cover", "Cosmic", "Aurora", "Solar"], "label": "Palette" },
     "spin_speed": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.5, "label": "Orbit speed" }
   },
-  "wasm": {
-    "path": "update.wasm",
-    "memory_kb": 4096,
-    "max_instances": 4096,
-    "max_vertices": 0,
-    "max_indices": 0
-  },
   "targets": {
+    "drive": { "format": "rgba32f", "width": 64, "height": 3, "feedback": true, "filter": "nearest" },
     "scene": { "format": "rgba16f", "scale": 1.0, "feedback": true },
     "bloom_a": { "format": "rgba16f", "scale": 0.25 },
     "bloom_b": { "format": "rgba16f", "scale": 0.25 }
   },
   "passes": [
     {
+      "id": "drive",
+      "geometry": "fullscreen",
+      "shader": "drive",
+      "target": "drive",
+      "reads": ["drive:prev", "audio"]
+    },
+    {
       "id": "trail_decay",
       "geometry": "fullscreen",
       "shader": "trail_decay",
       "target": "scene",
       "clear": false,
-      "reads": ["scene:prev"]
+      "reads": ["scene:prev", "drive"]
     },
     {
       "id": "particles",
@@ -38,7 +39,9 @@
       "shader": "particles",
       "target": "scene",
       "clear": false,
-      "blend": "additive"
+      "blend": "additive",
+      "instances": 4096,
+      "reads": ["drive"]
     },
     {
       "id": "bloom_h",
@@ -61,7 +64,7 @@
       "geometry": "fullscreen",
       "shader": "composite",
       "target": "screen",
-      "reads": ["scene", "bloom_b"]
+      "reads": ["scene", "bloom_b", "drive"]
     }
   ]
 }

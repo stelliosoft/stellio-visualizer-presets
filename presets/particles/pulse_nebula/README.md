@@ -1,6 +1,6 @@
 # Pulse Nebula
 
-262,144 compute particles in strands: a ring shaped by the circular spectrum, a torn shell around it, spiral arms and
+131,072 compute particles in strands: a ring shaped by the circular spectrum, a torn shell around it, spiral arms and
 sparks, in shades of the cover's accent colour (Palette Cover; Neon, Ember and Ice are its own colours, and Neon is
 what Cover shows without a cover). It listens to the spectrum only, never the beat.
 
@@ -16,6 +16,6 @@ what Cover shows without a cover). It listens to the spectrum only, never the be
 
 | pass | what |
 |---|---|
-| `drive` | a 2x1 `rgba32f` feedback target: the smoothed levels, and the cover's accent eased over 0.35 s (`accent.glsl`, a link to `presets/shared`) |
+| `drive` | a 66x1 `rgba32f` feedback target: the smoothed levels, the cover's accent eased over 0.35 s and its 64 shades (`accent.glsl`, a link to `presets/shared`) |
 | `simulate` | the particles; a lower quality tier runs fewer |
 | `trail_decay`, `particles`, `blur_h`, `blur_v`, `composite` | trails, the drawn strands, bloom and the final grade |

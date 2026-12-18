@@ -1,4 +1,4 @@
-// 262k particles in four layers. Layers 0..2 follow an analytic target (time + music) on a damped spring, so
+// 131k particles in four layers. Layers 0..2 follow an analytic target (time + music) on a damped spring, so
 // the simulation is contractive: float differences between GPUs die out instead of growing.
 //   0 ring    a torus round a dark core; filaments spiral round its tube; its radius is a circular spectrum
 //   1 shell   filaments circling a sphere, radius by spectrum per latitude, torn by curl turbulence
@@ -53,13 +53,13 @@ vec3 unit(uint seed, uint salt) {
     return vec3(s * cos(a), y, s * sin(a));
 }
 
-// Particles come in strands of 128: a strand's particles trace its head's path s * Lt seconds late (and hear
+// Particles come in strands of 64: a strand's particles trace its head's path s * Lt seconds late (and hear
 // the spectrum that much earlier), so each strand draws as one continuous filament.
 const float KICK = 0.6;   // how much of the bass level the ring and the sparks take
 
 vec3 target(uint id, int layer, float t, out float bright, out float key) {
-    uint seed = (id >> 7u) * 4u + uint(layer);
-    float s = float(id & 127u) / 127.0;
+    uint seed = (id >> 6u) * 4u + uint(layer);
+    float s = float(id & 63u) / 63.0;
     float low = stvis_fetch(u_pass_0, ivec2(0, 0)).x * KICK;
     vec3 jit = (vec3(h01(id, 91u), h01(id, 92u), h01(id, 93u)) - 0.5);
     float taper = (1.0 - s) * (1.0 - s * 0.5);
@@ -162,7 +162,7 @@ void main() {
     acc += curl(x * 1.3, t) * turb * (layer == 1 ? 2.0 : 1.0);
     float r = max(length(x), 1e-4);
     // a few strands fly far, each pushed by its own band
-    uint strand = (id >> 7u) * 4u + uint(layer);
+    uint strand = (id >> 6u) * 4u + uint(layer);
     float own = fft_at(h01(strand, 43u), 0.0);
     acc += (x / r) * own * own * (layer == 0 ? 3.0 : 8.0) * pow(h01(strand, 41u), 3.0);
 
