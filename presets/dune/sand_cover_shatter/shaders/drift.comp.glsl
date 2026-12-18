@@ -1,5 +1,6 @@
 #include "shaders/common.glsl"
-// Dust: fine powder the wind takes off the cover's edges, more with the highs; a cloud of it in a big shatter.
+// Dust: fine powder the wind takes off the cover's edges while playing, more with the highs; a cloud of it in the
+// play shatter.
 struct Mote {
     vec4 a;   // pos.xy (cu), vel.xy (cu/s)
     vec4 b;   // life left (s), life (s), seed, 0
@@ -18,7 +19,7 @@ void main() {
     Mote m = motes[i];
     m.b.x -= dt;
     if (m.b.x <= 0.0) {
-        // respawn odds per second: the highs lift dust off the edges; a big shatter throws a cloud
+        // respawn odds per second: the highs lift dust off the edges; the play shatter throws a cloud
         uint salt = uint(u_frame) * 7919u;
         float shatter = big.x < 1.2 ? 1.0 - big.x / 1.2 : 0.0;
         float rate = (0.15 + 1.2 * d0.z * d0.z) * clamp(u_is_playing, 0.0, 1.0) + 25.0 * shatter;

@@ -17,7 +17,8 @@ void main() {
     vec4 d0 = stvis_fetch(u_pass_0, ivec2(0, 0));
     vec4 d1 = stvis_fetch(u_pass_0, ivec2(1, 0));
     vec4 big = stvis_fetch(u_pass_0, ivec2(2, 0));
-    vec4 gust = stvis_fetch(u_pass_0, ivec2(3, 0));
+    vec4 gat = stvis_fetch(u_pass_0, ivec2(3, 0));
+    float playing = stvis_fetch(u_pass_0, ivec2(4, 0)).w;
     float breathe = d1.w;
 
     // ground: deep dusk over warm sand, tinted by the cover; a glow under the cover breathes with the bass
@@ -28,23 +29,22 @@ void main() {
     vec2 bc = box.xy + 0.5 * box.zw;
     float rr = length((px - bc) / max(box.z, box.w));
     col += sandTone * (0.10 + 0.22 * breathe) * exp(-rr * rr * 2.2);
-    // a fine grain in the ground, a few motes glinting with the highs
+    // a fine grain in the ground, a few motes glinting with the highs while playing
     float n = hash12(floor(px / max(u_dpi, 1.0)));
     col *= 0.94 + 0.12 * n;
-    col += vec3(0.5, 0.42, 0.3) * step(0.9985 - 0.002 * d0.z, hash12(floor(px / max(u_dpi, 1.0)) + floor(u_time * 6.0))) * 0.5;
+    col += vec3(0.5, 0.42, 0.3) * step(0.9985 - 0.002 * d0.z, hash12(floor(px / max(u_dpi, 1.0)) + floor(u_time * 6.0))) * 0.5 * playing;
 
     vec2 b = (px - box.xy) / box.zw;
     if (all(greaterThanEqual(b, vec2(0.0))) && all(lessThan(b, vec2(1.0)))) {
         uvec2 cell = uvec2(min(b * GF, vec2(GF - 1.0)));
-        Flight f = flightOf(cell, big, gust, max(breathe, 0.85 * d0.y));
+        Flight f = flightOf(cell, big, gat, stvis_fetch(u_pass_0, ivec2(5, 0)).w);
         if (f.kind < 0.5) {
             vec3 c = stvis_sample_image(u_cover_tex, cropUv(b, box.z / box.w)).rgb;
             if (u_has_cover < 0.5) c = mix(vec3(0.80, 0.64, 0.44), u_palette_primary.rgb, 0.3);
             col = c;
         } else {
-            // the hole a grain left: the ground, or under a gust the cover in the shade of the lifted sand
-            if (f.kind > 1.5) col = stvis_sample_image(u_cover_tex, cropUv(b, box.z / box.w)).rgb * (f.kind > 2.5 ? 0.92 : 0.8);
-            else col *= 0.85;
+            // the hole a grain left: the ground, darker under the sand cover so the grains stand out
+            col *= f.kind > 1.5 ? 0.7 : 0.85;
         }
     }
     frag_color = vec4(col, 1.0);

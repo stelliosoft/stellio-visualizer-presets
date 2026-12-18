@@ -3,13 +3,13 @@
   "id": "sand_cover_shatter",
   "name": "Sand Cover Shatter",
   "author": "Stellio",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "requires": ["compute"],
   "inputs": ["spectrum", "energy", "cover"],
   "optional_inputs": ["cover"],
   "params": {
     "force": { "type": "float", "default": 1.0, "min": 0.3, "max": 1.6, "label": "Shatter force" },
-    "calm": { "type": "float", "default": 8.0, "min": 2.0, "max": 30.0, "label": "Calm (s)" },
+    "pulse": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Pulse" },
     "wind": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Wind" },
     "glints": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Glints" }
   },

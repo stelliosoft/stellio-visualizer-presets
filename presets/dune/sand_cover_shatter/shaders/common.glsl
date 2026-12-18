@@ -1,14 +1,17 @@
 // Sand Cover Shatter: what every pass shares.
 //
+// Paused, the cover is whole. Play shatters it into sand once; while the music plays the sand holds the cover's
+// shape and pulses with it; a pause gathers the sand back into the cover.
+//
 // The cover is a G x G grid of cells, one sand grain each (G * G = 262,144: 2 x 2 grains per texel of the host's
 // 256 px cover). While a cell's grain is home the composite draws the cover itself there, centre-cropped into
-// u_cover_rect exactly as the player draws it; the grain flies only between its release and its landing, and the
-// composite leaves its cell empty for that time. Both read the same timeline (below), so cover and sand never overlap.
+// u_cover_rect exactly as the player draws it; from the grain's release in the shatter until it lands home after a
+// pause the grains pass draws it, and the composite leaves its cell empty. Both read the same timeline (below), so cover and sand never overlap.
 //
 // Units: "cover units" (cu), 1 = the cover's width in px, origin at the cover's bottom-left, y up. A box of aspect
 // A = w / h spans x 0..1, y 0..1 / A.
 //
-// drive (5 x 1, rgba32f), from the spectrum only: drive.frag.glsl.
+// drive (6 x 1, rgba32f), from the play state and the spectrum: drive.frag.glsl.
 
 const uint G = 512u;
 const uint N = 262144u;
@@ -51,7 +54,7 @@ vec2 cropUv(vec2 b, float boxAspect) {
     return uv;
 }
 
-// A cell's flight in a big shatter, seconds after it: released at .x, starts home at .y, lands at .z
+// A cell's flight in the play shatter, seconds after it: released at .x, starts home at .y, lands at .z
 vec3 bigTimeline(uvec2 cell, float strength, vec2 epi) {
     vec2 c = (vec2(cell) + 0.5) / GF;
     uint id = cell.y * G + cell.x;
@@ -63,49 +66,43 @@ vec3 bigTimeline(uvec2 cell, float strength, vec2 epi) {
 }
 float bigEnd(float strength) { return mix(1.2, 1.9, strength) + 0.7 + 0.32 + D_RETURN + 0.05; }
 
-// A gust lifts the cells within R of its epicentre on the cover's edge and lays them back; .x > 1e3: untouched
-const float D_GUST_RETURN = 0.4;
-vec3 gustTimeline(uvec2 cell, float strength, vec2 epi) {
+// A pause gathers the sand home: a cell's grain lands at gatherLand s after it, the centre first, the edges last
+const float GATHER_END = 1.32;
+float gatherLand(uvec2 cell) {
     vec2 c = (vec2(cell) + 0.5) / GF;
-    uint id = cell.y * G + cell.x;
-    float h = h01(id, 11u);
-    float r = mix(0.1, 0.22, strength);
-    vec2 q = c - epi;
-    float a = atan(q.y, q.x);
-    float ragged = 1.0 + 0.3 * sin(a * 3.0 + epi.x * 17.0) + 0.2 * sin(a * 7.0 + epi.y * 23.0);
-    float d = length(q) / (r * ragged);
-    if (d > 0.55 + 0.45 * h) return vec3(1e4);
-    float release = 0.1 * d + 0.04 * h;
-    float back = 0.14 + 0.12 * d + 0.1 * h01(id, 13u);
-    return vec3(release, back, back + D_GUST_RETURN);
+    float h = h01(cell.y * G + cell.x, 19u);
+    return 0.45 + 0.35 * h + 0.5 * min(length(c - 0.5) * 1.41, 1.0);
 }
-const float GUST_END = 0.1 + 0.04 + 0.14 + 0.12 + 0.1 + D_GUST_RETURN + 0.05;
+const float FORM_IN = 0.6;      // seconds the pulse takes to grow on a grain that has just landed in a shatter
+const float FORM_WAIT = 0.4;    // opened while playing: seconds the cover stays whole before the sand forms
 
-// Where a cell's grain is: .kind 0 home, 1 big shatter, 2 gust, 3 shiver (the bass loosens the edge grains);
-// .t seconds since that event (shiver: how far it is lifted, 0..1); .tl its timeline (released at .x, starts home at
-// .y, lands at .z)
+// Where a cell's grain is: .kind 0 home (the composite draws the cover there), 1 the play shatter (.t seconds since
+// play, .tl its timeline: released at .x, starts home at .y, lands at .z), 4 the sand cover pulsing while playing
+// (.t its pulse weight 0..1), 5 gathering home after a pause (.t seconds since the pause, lands at .tl.z).
+// big, gat: drive texels 2 and 3; formed: texel 5's .w (drive.frag.glsl).
 struct Flight { float kind; float t; vec3 tl; float strength; vec2 epi; };
-const float EDGE_BAND = 0.03;   // the shiver's band along the cover's edge (box uv)
-Flight flightOf(uvec2 cell, vec4 big, vec4 gust, float breathe) {
+Flight flightOf(uvec2 cell, vec4 big, vec4 gat, float formed) {
     Flight f;
-    f.kind = 0.0; f.t = 0.0; f.tl = vec3(0.0); f.strength = 0.0; f.epi = vec2(0.5);
-    bool bigOn = big.x < bigEnd(big.y);
-    if (bigOn) {
-        vec3 tl = bigTimeline(cell, big.y, big.zw);
-        if (big.x >= tl.x && big.x < tl.z) { f.kind = 1.0; f.t = big.x; f.tl = tl; f.strength = big.y; f.epi = big.zw; return f; }
-    }
-    if (gust.x < GUST_END) {
-        vec3 tl = gustTimeline(cell, gust.y, gust.zw);
-        if (gust.x >= tl.x && gust.x < tl.z) { f.kind = 2.0; f.t = gust.x; f.tl = tl; f.strength = gust.y; f.epi = gust.zw; return f; }
-    }
-    {
-        vec2 c = (vec2(cell) + 0.5) / GF;
-        float e = min(min(c.x, 1.0 - c.x), min(c.y, 1.0 - c.y));
-        if (e < EDGE_BAND) {
-            float thr = 0.4 + 0.5 * h01(cell.y * G + cell.x, 29u) + 0.45 * (e / EDGE_BAND);
-            float lift = clamp((breathe - thr) * 5.0, 0.0, 1.0);
-            if (lift > 0.0) { f.kind = 3.0; f.t = lift; }
+    f.kind = 0.0; f.t = 0.0; f.tl = vec3(0.0); f.strength = big.y; f.epi = big.zw;
+    if (gat.w > 0.5) {
+        f.kind = 4.0; f.t = 1.0;
+        if (big.x > 998.0) {
+            // no shatter since the preset opened: the sand forms in place
+            if (formed < 0.0) f.kind = 0.0;
+            f.t = clamp(formed / FORM_IN, 0.0, 1.0);
+        } else if (big.x < bigEnd(big.y) + FORM_IN) {
+            vec3 tl = bigTimeline(cell, big.y, big.zw);
+            if (big.x < tl.x) { f.kind = 0.0; return f; }
+            if (big.x < tl.z) { f.kind = 1.0; f.t = big.x; f.tl = tl; return f; }
+            f.t = clamp((big.x - tl.z) / FORM_IN, 0.0, 1.0);
         }
+        return f;
+    }
+    if (gat.x < GATHER_END) {
+        // a cell the shatter had not yet released when the pause came stayed home
+        bool released = gat.y >= bigTimeline(cell, big.y, big.zw).x;
+        float land = gatherLand(cell);
+        if (released && gat.x < land) { f.kind = 5.0; f.t = gat.x; f.tl = vec3(0.0, 0.0, land); }
     }
     return f;
 }
