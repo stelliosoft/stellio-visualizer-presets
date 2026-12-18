@@ -11,8 +11,8 @@ const SHDC_SUFFIX = { glsl300es: '.glsl', glsl310es: '.glsl', glsl430: '.glsl', 
 const SPIRV_LANGS = [['spirv_vk', 'spirv']];
 const SPIRV_DEFINES = ['STVIS_SPIRV'];
 const CANONICAL_TEX_SLOTS = { u_audio_tex: 0, u_cover_tex: 1, u_lyrics_tex: 2, u_asset_0: 3, u_asset_1: 4, u_asset_2: 5,
-  u_asset_3: 6, u_pass_0: 7, u_pass_1: 8, u_pass_2: 9, u_pass_3: 10 };
-const VS_TEX_SLOTS = { u_vpass_0: 0, u_vpass_1: 1, u_vpass_2: 2, u_vpass_3: 3, u_vpass_smp: 0 };
+  u_asset_3: 6, u_pass_0: 7, u_pass_1: 8, u_pass_2: 9, u_pass_3: 10, u_track_text_tex: 11, u_text_data: 12 };
+const VS_TEX_SLOTS = { u_vpass_0: 0, u_vpass_1: 1, u_vpass_2: 2, u_vpass_3: 3, u_vtext_data: 4, u_vpass_smp: 0 };
 const KNOWN_REQUIRES = ['compute'];
 const MAX_GPU_ITEMS = 1048576;
 const SHARE_MAX_BYTES = 2 * 1024 * 1024;
@@ -181,7 +181,7 @@ export function validateManifest(m, files) {
     if (tgt !== 'screen' && !(tgt in targets)) fail(S, `Pass '${p.id}' references unknown target '${tgt}'`);
     if (p.depth_test && (tgt === 'screen' || !targets[tgt].depth)) fail(S, `Pass '${p.id}' uses depth_test without depth:true target`);
     for (const r of p.reads ?? []) {
-      if (['audio', 'cover', 'lyrics'].includes(r) || r.startsWith('asset:')) continue;
+      if (['audio', 'cover', 'lyrics', 'track_text'].includes(r) || r.startsWith('asset:')) continue;
       const isPrev = r.endsWith(':prev');
       const tname = isPrev ? r.slice(0, -5) : r;
       if (!(tname in targets)) fail(S, `Pass '${p.id}' reads unknown target '${tname}'`);

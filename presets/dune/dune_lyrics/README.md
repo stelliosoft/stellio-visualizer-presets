@@ -2,6 +2,7 @@
 
 The song's synced lyric line written in sunlit sand over a Namib dune photo. When the line changes, the old one blows
 up and downwind as grains and the new one gathers from grains blown in upwind; the next line waits below it, dimmer.
+In a song timed word by word the words to come lie in the dusk and turn sunlit as they are sung.
 A soft dusk band darkens the sand under any shown line so the letters stay legible on the lightest sand. No lyric line
 (an instrumental gap, a track without lyrics) leaves the calm desert with no text box or band.
 
@@ -21,10 +22,9 @@ The music reaches it through parts of the spectrum, not the beat:
 
 ## Passes
 
-`diff` (64x16: where this frame's lyric texture differs from last frame's, and where it has text) -> `diff2` (8x2:
-their maxima) -> `state` (2x1 feedback: seconds since the line changed, auto-gained voice, bass and highs, whether a
-line is shown) -> `hold` (keeps the line that left) -> `cur` (this frame's lyric
-texture) -> `prep` (splits the sung line from the next-line hint, for both the current and the held texture) ->
+`state` (3x1 feedback: seconds since the line changed, auto-gained voice, bass and highs, whether a line is shown, which
+one) -> `hold` (keeps the line that left) -> `cur` (the sung line and, smaller, the next one) -> `prep` (both and the
+held two in one texture) ->
 `halo` (their blur: shade and shadow under the letters; where text is within reach, so the scene skips the grain work
 elsewhere) -> `scene` (photo, drift, sand letters, on the screen). Balanced and lower quality tiers drop the letter
 relief; LowEnd and Minimal drop the dust.

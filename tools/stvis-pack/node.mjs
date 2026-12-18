@@ -10,24 +10,28 @@ import SokolShdc from './sokol-shdc/sokol-shdc.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-const CLANG = '22.0.0-git20695-13';
-
-/** The folder of the pinned @yowasp/clang, installed into ~/.cache/stvis-pack on the first call (about 100 MB). */
-export function clangPackage() {
-  const home = path.join(os.homedir(), '.cache', 'stvis-pack', `clang-${CLANG}`), pkg = path.join(home, 'node_modules', '@yowasp', 'clang');
+/** The folder of a pinned npm package few presets need (`why`), installed into ~/.cache/stvis-pack on the first call. */
+function fetchedPackage(name, version, why, without) {
+  const home = path.join(os.homedir(), '.cache', 'stvis-pack', `${name.split('/').pop()}-${version}`), pkg = path.join(home, 'node_modules', ...name.split('/'));
   if (fs.existsSync(pkg)) return pkg;
-  console.error('update.c needs a C compiler: fetching clang once (100 MB), kept in ~/.cache/stvis-pack');
+  console.error(`${why}, once, kept in ~/.cache/stvis-pack`);
   const tmp = `${home}.${process.pid}`;
   fs.mkdirSync(tmp, { recursive: true });
-  const npm = spawnSync(`npm install --prefix "${tmp}" --no-audit --no-fund --no-save @yowasp/clang@${CLANG}`, { shell: true, encoding: 'utf8' });
+  const npm = spawnSync(`npm install --prefix "${tmp}" --no-audit --no-fund --no-save ${name}@${version}`, { shell: true, encoding: 'utf8' });
   try {
-    if (npm.status !== 0) throw new PackError('E_INTERNAL', `update.c needs clang and npm could not fetch it (a ready update.wasm needs none): ${npm.stderr.match(/npm error (?!code|A complete).*/g)?.slice(0, 3).join(' ') ?? npm.stderr.trim()}`);
+    if (npm.status !== 0) throw new PackError('E_INTERNAL', `${why}: npm could not (${without}): ${npm.stderr.match(/npm error (?!code|A complete).*/g)?.slice(0, 3).join(' ') ?? npm.stderr.trim()}`);
     if (!fs.existsSync(pkg)) fs.renameSync(tmp, home);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   return pkg;
 }
+
+/** About 100 MB. */
+export const clangPackage = () => fetchedPackage('@yowasp/clang', '22.0.0-git20695-13', 'update.c needs a C compiler: fetching clang (100 MB)', 'a ready update.wasm needs none');
+
+/** A canvas maker, for drawing a song's words as the Studio does. */
+export const canvasMaker = () => createRequire(import.meta.url)(fetchedPackage('@napi-rs/canvas', '1.2.1', 'the preset reads the song\'s words: fetching a canvas to draw them', '--lyrics none previews without them')).createCanvas;
 
 let clang = null;
 // The first run fetches clang's resources; a --version run takes the progress callback, so nothing is logged.

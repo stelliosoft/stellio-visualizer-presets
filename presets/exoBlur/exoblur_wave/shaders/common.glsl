@@ -12,7 +12,7 @@ vec3 eb_ground(vec2 uv) {
     float aspect = u_resolution.x / max(u_resolution.y, 1.0);
     vec2 p = vec2(uv.x * aspect, uv.y);
     float t = u_time * (u_reduce_motion > 0.5 ? 0.02 : 0.06);
-    vec3 a = mix(eb_srgb(u_palette_primary.rgb), vec3(1.0), 0.55);
+    vec3 a = mix(eb_srgb(u_palette_accent.rgb), vec3(1.0), 0.55);
     vec3 b = mix(eb_bright(eb_srgb(u_palette_accent.rgb)), vec3(1.0), 0.62);
     vec3 c = mix(eb_srgb(u_palette_secondary.rgb), vec3(1.0), 0.50);
     vec2 ca = vec2(aspect * (0.25 + 0.18 * sin(t * 1.3)), 0.75 + 0.25 * cos(t * 0.9));

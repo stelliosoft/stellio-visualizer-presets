@@ -3,7 +3,7 @@
   "id": "dune_lyrics",
   "name": "Dune Lyrics",
   "author": "Stellio",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "inputs": ["spectrum", "lyrics"],
   "assets": [
     { "slot": 0, "path": "assets/namib.jpg", "wrap": "clamp", "filter": "linear" },
@@ -18,20 +18,16 @@
     "flow": { "integrate": "bass", "speed": 1.8, "base": 0.12 }
   },
   "targets": {
-    "diff":  { "format": "rgba8",   "width": 64,  "height": 16, "filter": "nearest" },
-    "diff2": { "format": "rgba8",   "width": 8,   "height": 2,  "filter": "nearest" },
-    "state": { "format": "rgba16f", "width": 2,   "height": 1,  "feedback": true, "filter": "nearest" },
-    "hold":  { "format": "rgba8",   "width": 512, "height": 128, "feedback": true, "filter": "nearest" },
-    "cur":   { "format": "rgba8",   "width": 512, "height": 128, "feedback": true, "filter": "nearest" },
-    "prep":  { "format": "rgba8",   "width": 512, "height": 128, "filter": "linear" },
+    "state": { "format": "rgba32f", "width": 3,    "height": 1,   "feedback": true, "filter": "nearest" },
+    "hold":  { "format": "rgba8",   "width": 1024, "height": 256, "feedback": true, "filter": "nearest" },
+    "cur":   { "format": "rgba8",   "width": 1024, "height": 256, "feedback": true, "filter": "nearest" },
+    "prep":  { "format": "rgba8",   "width": 1024, "height": 256, "filter": "linear" },
     "halo":  { "format": "rgba8",   "width": 128, "height": 32,  "filter": "linear" }
   },
   "passes": [
-    { "id": "diff",  "geometry": "fullscreen", "shader": "diff",  "target": "diff",  "reads": ["lyrics", "cur:prev"] },
-    { "id": "diff2", "geometry": "fullscreen", "shader": "diff2", "target": "diff2", "reads": ["diff"] },
-    { "id": "state", "geometry": "fullscreen", "shader": "state", "target": "state", "reads": ["state:prev", "diff2", "audio"] },
+    { "id": "state", "geometry": "fullscreen", "shader": "state", "target": "state", "reads": ["state:prev", "audio", "lyrics"] },
     { "id": "hold",  "geometry": "fullscreen", "shader": "hold",  "target": "hold",  "reads": ["state", "cur:prev", "hold:prev"] },
-    { "id": "cur",   "geometry": "fullscreen", "shader": "copy",  "target": "cur",   "reads": ["lyrics"] },
+    { "id": "cur",   "geometry": "fullscreen", "shader": "cur",   "target": "cur",   "reads": ["lyrics"] },
     { "id": "prep",  "geometry": "fullscreen", "shader": "prep",  "target": "prep",  "reads": ["cur", "hold"] },
     { "id": "halo",  "geometry": "fullscreen", "shader": "halo",  "target": "halo",  "reads": ["prep"] },
     { "id": "scene", "geometry": "fullscreen", "shader": "scene", "target": "screen", "reads": ["asset:0", "asset:1", "prep", "halo", "state"] }

@@ -114,6 +114,20 @@ async function readTrack(name, start) {
   return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~3)));
 }
 
+// ---- the track -----------------------------------------------------------------------------------------------------
+
+const SONG = { title: 'Paper Lanterns', artist: 'The Quiet Engines', album: 'Night Tram', genre: 'Electronic', number: 3, count: 12, albumTrack: 3, year: 2024, length: 215 };
+const NEXT_SONG = { ...SONG, title: 'Slow Golden Street', genre: 'Ambient', number: 4, albumTrack: 4, length: 180 };
+
+/** --lyrics: the made-up song timed by words or by lines, none, or an .lrc file. */
+function readSong(name, Text) {
+  if (name === 'none') return null;
+  if (name === 'words' || name === 'lines') return Text.sample(name, 60);
+  const song = Text.parseLrc(fs.readFileSync(name, 'utf8'));
+  if (!song.lines.length) throw new Error(`--lyrics ${name}: no timed line, so a preset gets no lyrics from it`);
+  return song;
+}
+
 // ---- covers --------------------------------------------------------------------------------------------------------
 
 const COVERS = { // sky top, sky bottom, sun, near hills
@@ -264,11 +278,14 @@ export async function preview(stvis, out, o) {
   const over = o.transparent && o.over !== 'none';
   const track = o.audio ? await readTrack(o.audio, o.start ?? 0) : referenceTrack((END + 1) * RATE);
   const cover = readCover(o.cover ?? 'color'), e = await Engine.open(stvis, o), lines = [];
-  const scene = t => ({ t, reduceMotion: o.reduceMotion, overlay: over, playing: t < PAUSE || t >= PLAY,
+  const track1 = { ...SONG, ...o.track }, song = readSong(o.lyrics ?? 'words', e.Text);
+  const pos = t => (t < PAUSE ? t : t < PLAY ? PAUSE : t < NEXT ? t - 1 : t - NEXT);
+  const scene = t => ({ t, pos: pos(t), reduceMotion: o.reduceMotion, overlay: over, playing: t < PAUSE || t >= PLAY,
     events: [t < PAUSE ? t + 10 : t < PLAY ? t - PAUSE : t - PLAY, t < NEXT ? t : t - NEXT, 999, 999] });
   const begin = async () => { // half a second of silence first: the last run's sound must not ring into this one
     e.cover(cover);
     e.load(o.set);
+    e.track(track1, song);
     for (let f = 0; f < FPS / 2; f++) await e.draw(scene(f / FPS), null);
     e.load(o.set);
   };
@@ -322,7 +339,10 @@ export async function preview(stvis, out, o) {
   await begin();
   let ms = 0;
   for (let f = 0; f <= last; f++) {
-    if (f === at(NEXT) && cover) e.cover(readCover('next'));
+    if (f === at(NEXT)) {
+      if (cover) e.cover(readCover('next'));
+      e.track(NEXT_SONG, song);
+    }
     const t0 = performance.now(), px = await e.draw(scene(f / FPS), track);
     ms += performance.now() - t0;
     if (over) {
@@ -351,7 +371,7 @@ export async function preview(stvis, out, o) {
   let before = null;
   if (!o.times) {
     try { before = JSON.parse(fs.readFileSync(memo, 'utf8')); } catch { /* the first run */ }
-    const same = JSON.stringify([o.id, tops, tw, o.width, o.height, o.audio, o.start, o.cover, o.set, o.tier, o.over, o.reduceMotion]);
+    const same = JSON.stringify([o.id, tops, tw, o.width, o.height, o.audio, o.start, o.cover, o.track, o.lyrics, o.set, o.tier, o.over, o.reduceMotion]);
     const hash = crypto.createHash('sha1').update(fs.readFileSync(stvis)).digest('hex');
     const now = { hash, same, thumbs: tops.map(t => thumbs.get(at(t))).map(t => ({ ...t, rgb: t.rgb.toString('base64') })) };
     const last = before?.same !== same ? null : before.hash === hash ? before.last : { thumbs: before.thumbs }; // run again unchanged: still the edit before

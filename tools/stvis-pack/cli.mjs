@@ -20,6 +20,8 @@ const USAGE = `usage:
                    <prefix>_sheet.png (stills, what moved, the spectrum); --clip: also <prefix>_clip.mp4 with sound
                    only some moments: --at 3.2,4.5 | --from 3 --to 4 --frames 12
                    conditions: --audio <file | part of a Studio track's title> --start SEC
+                   --lyrics <words | lines | none | file.lrc> --track title=...,artist=...,album=...,genre=...,
+                     number=3,count=12,albumTrack=3,year=2024,length=215
                    --cover <file | color | dark | light | none> --set param=value (repeat) --tier 0..3
                    --over <dark | light | none> (a transparent preset's screen) --reduce-motion --width W --height H
   stvis-pack verify <preset.stvis> [--preview out.webp] [--sheet out.png] [--mp4 out.mp4] [--frames N]
@@ -28,7 +30,7 @@ const USAGE = `usage:
 function parseArgs(argv) {
   const opts = { _: [], frames: argv[0] === 'preview' ? 8 : 600, width: 540, height: 960 };
   const valued = { '-o': 'output', '--output': 'output', '--frames': 'frames', '--width': 'width', '--height': 'height',
-    '--sheet': 'sheet', '--mp4': 'mp4', '--headless': 'headless', '--preview': 'preview', '--audio': 'audio', '--start': 'start', '--cover': 'cover',
+    '--sheet': 'sheet', '--mp4': 'mp4', '--headless': 'headless', '--preview': 'preview', '--audio': 'audio', '--start': 'start', '--cover': 'cover', '--lyrics': 'lyrics',
     '--engine': 'engine',
     '--at': 'at', '--from': 'from', '--to': 'to', '--tier': 'tier', '--over': 'over' };
   for (let i = 0; i < argv.length; i++) {
@@ -36,7 +38,8 @@ function parseArgs(argv) {
     if (a in valued) {
       if (i + 1 >= argv.length) usage(`${a} needs a value`);
       opts[valued[a]] = ['frames', 'width', 'height', 'tier'].includes(valued[a]) ? parseInt(argv[++i], 10) : argv[++i];
-    } else if (a === '--set') (opts.set ??= []).push(argv[++i] ?? usage('--set needs param=value'));
+    } else if (a === '--track') opts.track = trackOf(argv[++i] ?? '');
+    else if (a === '--set') (opts.set ??= []).push(argv[++i] ?? usage('--set needs param=value'));
     else if (a === '--clip') opts.clip = true;
     else if (a === '--reduce-motion') opts.reduceMotion = true;
     else if (a === '--watch' || a === '--verify') opts[a.slice(2)] = true;
@@ -45,6 +48,17 @@ function parseArgs(argv) {
     else opts._.push(a);
   }
   return opts;
+}
+
+/** title=...,number=3 as an object; a comma inside a value stays in it. */
+function trackOf(s) {
+  const texts = ['title', 'artist', 'album', 'genre'], numbers = ['number', 'count', 'albumTrack', 'year', 'length'], out = {};
+  for (const part of s.split(new RegExp(`,(?=(?:${[...texts, ...numbers].join('|')})=)`))) {
+    const [, key, value] = /^(\w+)=(.*)$/s.exec(part) ?? [], number = numbers.includes(key);
+    if (!(number ? value && +value >= 0 : texts.includes(key))) usage(`--track ${part}: ${texts.join('=, ')}= take a text, ${numbers.join('=, ')}= a number`);
+    out[key] = number ? +value : value;
+  }
+  return out;
 }
 
 function usage(err) {

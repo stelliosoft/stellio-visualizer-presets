@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { canvasMaker } from './node.mjs';
 
 const STUDIO = 'https://stellio.ru/visualizer/studio/';
 export const FPS = 60, RATE = 48000, AHEAD = 0.15 * RATE, WINDOW = 2048 + 1024 + AHEAD;
@@ -33,7 +34,7 @@ async function engineDir(dir) {
   if (age > 3600e3) {
     try {
       const text = b => b[0] !== 0x3c; // '<': a web page
-      const files = { 'stvis_web.js': text, 'stvis_web.wasm': b => b.readUInt32LE(0) === 0x6d736100, 'palette.js': text };
+      const files = { 'stvis_web.js': text, 'stvis_web.wasm': b => b.readUInt32LE(0) === 0x6d736100, 'palette.js': text, 'text.js': text };
       const got = await Promise.all(Object.entries(files).map(async ([f, good]) => [f, await download(STUDIO + f, good)]));
       const id = crypto.createHash('sha256').update(Buffer.concat(got.map(([, b]) => b))).digest('hex').slice(0, 12);
       for (const [f, b] of got) writeWhole(path.join(CACHE, 'engine', id, f), b);
@@ -91,8 +92,9 @@ export class Engine {
     e.canvas = fakeCanvas(width, height);
     globalThis.document ??= { querySelector: () => e.canvas };
     const scope = {};
-    new Function('window', 'globalThis', fs.readFileSync(path.join(dir, 'palette.js'), 'utf8'))(scope, scope);
+    for (const f of ['palette.js', 'text.js']) new Function('globalThis', fs.readFileSync(path.join(dir, f), 'utf8'))(scope);
     e.Palette = scope.StvisPalette;
+    e.Text = scope.StvisText;
     const factory = createRequire(import.meta.url)(path.join(dir, 'stvis_web.js'));
     e.M = await factory({ preinitializedWebGPUDevice: e.device, printErr: () => {} });
     e.check(e.M.ccall('stvis_web_init', 'number', ['string', 'number', 'number', 'number', 'number'], ['#canvas', width, height, 2, 0]));
@@ -143,20 +145,51 @@ export class Engine {
     this.palette = this.Palette.of(cover ? this.Palette.average(cover.rgba, cover.w, cover.h) : null, skin, 0).floats;
   }
 
-  lyrics(rgba, w, h) {
-    const p = this.upload(rgba);
-    this.M._stvis_web_set_lyrics(p, w, h);
-    this.M._free(p);
+  /** Uploads each array (null stays 0), calls f with their addresses, frees them. */
+  lend(arrays, f) {
+    const at = arrays.map(a => (a ? this.upload(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)) : 0));
+    f(...at);
+    at.forEach(p => p && this.M._free(p));
   }
 
-  /** One frame at s.t seconds (s: the moment's { t, playing, events, reduceMotion, overlay }) over track, mono PCM or null. */
+  /**
+   * The track now playing: { title, artist, album, genre, number, count, albumTrack, year, length }; its song
+   * (StvisText's, null: no lyrics) and its texts are drawn when the preset reads them.
+   */
+  track(track, song) {
+    const { M, Text } = this, reads = M._stvis_web_reads();
+    this.now = track;
+    this.seed = Text.seed(track);
+    this.lend([Text.names(track)], p => M._stvis_web_set_track_names(p, Text.names(track).length));
+    if (reads & 2) {
+      const t = Text.trackText(canvasMaker(), track);
+      this.lend([t.coverage, t.boxes], (p, b) => M._stvis_web_set_track_text(p, t.width, t.height, b));
+    }
+    this.song = reads & 1 && song?.lines.length ? song : null;
+    this.line = null;
+    M._stvis_web_set_lyrics(0, 0, 0, 0, 0);
+  }
+
+  /** The line sung at track position pos and the next one, sent when they change. */
+  sing(pos) {
+    if (!this.song) return;
+    const i = this.Text.lineAt(this.song, pos);
+    if (i === this.line) return;
+    this.line = i;
+    const l = this.Text.lyrics(canvasMaker(), this.song, i);
+    this.lend([l.sung, l.next, l.data], (a, b, d) => this.M._stvis_web_set_lyrics(a, b, l.width, l.height, d));
+  }
+
+  /** One frame at s.t seconds, s.pos of its track (s: the moment's { t, pos, playing, events, reduceMotion, overlay }) over track, mono PCM or null. */
   async draw(s, track) {
     const { M, w, h, pitch, read, device } = this;
     const end = Math.round(s.t * RATE) + AHEAD, win = new Float32Array(WINDOW), from = end - WINDOW;
     if (track && s.playing) win.set(track.subarray(Math.max(0, from), Math.max(0, Math.min(end, track.length))), Math.max(0, -from));
     M.HEAPF32.set(win, this.pcm >> 2);
-    M.HEAPF32.set([s.t, 1 / FPS, s.pos ?? s.t, 180, s.playing ? 1 : 0, 1, 0, ...s.events, 0, 0, 1, 1, ...this.palette,
-      (s.t / 4) % 1, 1, 2, 0, 0, 1, 1, s.reduceMotion ? 1 : 0, s.overlay ? 1 : 0], this.state >> 2);
+    this.sing(s.pos);
+    const n = this.now;
+    M.HEAPF32.set([s.t, 1 / FPS, s.pos, n.length, s.playing ? 1 : 0, 1, 0, ...s.events, 0, 0, 1, 1, ...this.palette,
+      2, 0, 0, 1, 1, s.reduceMotion ? 1 : 0, s.overlay ? 1 : 0, 0, n.number, n.count, n.albumTrack, n.year, this.seed], this.state >> 2);
     M._stvis_web_set_frame_state(this.state, STATE_FLOATS);
     M._stvis_web_push_pcm(this.pcm, WINDOW, 1, RATE, AHEAD, 1 / FPS, 1);
     this.beat[0]++;
