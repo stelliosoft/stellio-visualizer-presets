@@ -29,6 +29,8 @@ void main() {
     // a rise, not a level: only the front of a kick draws, as a ring a few pixels wide
     float ring = smoothstep(0.04, 0.18, now - before) * smoothstep(0.2, 0.5, now);
     float fade = 1.0 - smoothstep(0.35, 1.0, age / EB_SPAN_S);
+    // gone by the top edge, which cuts the rings on a strip lower than half its width
+    fade *= 1.0 - smoothstep(0.4, 0.97, v_uv.y);
     float cov = u_is_playing > 0.5 || age < 0.5 ? ring * fade : 0.0;
     frag_color = eb_out(v_uv, cov);
 }

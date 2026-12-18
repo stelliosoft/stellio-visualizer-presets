@@ -426,24 +426,24 @@
   "src/shaders/ring.frag.glsl": "fe9fb2dc7ff89ec7",
   "src/shaders/scene.frag.glsl": "2f27aeb81099ba5b"
  },
- "exoblur/exoblur_ripple": {
+ "exoBlur/exoblur_ripple": {
   "manifest.json": "c8679fd4572de6c3",
-  "shaders/ripple.gl430.frag": "00d339cfc299fe4d",
+  "shaders/ripple.gl430.frag": "5e7d3a8bdd8a7307",
   "shaders/ripple.gl430.vert": "9c8eb0b7ef09e07b",
-  "shaders/ripple.gles300.frag": "dd23f36ec4fbcc80",
+  "shaders/ripple.gles300.frag": "5987cb95c25ece6c",
   "shaders/ripple.gles300.vert": "e85b312103f45e4d",
-  "shaders/ripple.msl.frag": "eedf7a947feda7f7",
+  "shaders/ripple.msl.frag": "dab36ac1db3f6b2f",
   "shaders/ripple.msl.vert": "5075fa015f9dda7a",
-  "shaders/ripple.spirv.frag": "637d6a209acaddb7",
+  "shaders/ripple.spirv.frag": "2498fd732ec33c17",
   "shaders/ripple.spirv.vert": "c4ee5fd5d3903f7c",
-  "shaders/ripple.wgsl.frag": "f5d99a5625ff1999",
+  "shaders/ripple.wgsl.frag": "e933a501656c0e7e",
   "shaders/ripple.wgsl.vert": "65128154f04c1c3b",
-  "src/README.md": "03357116a19d9726",
+  "src/README.md": "0f00cb5ddb586a19",
   "src/manifest.json": "c8679fd4572de6c3",
   "src/shaders/common.glsl": "e3570f2d2dee8aa2",
-  "src/shaders/ripple.frag.glsl": "a1eec2af366acbf9"
+  "src/shaders/ripple.frag.glsl": "e140803c9573831c"
  },
- "exoblur/exoblur_spectrum": {
+ "exoBlur/exoblur_spectrum": {
   "manifest.json": "73ba5eea7f5be26b",
   "shaders/bars.gl430.frag": "de9d7fb1060742da",
   "shaders/bars.gl430.vert": "9c8eb0b7ef09e07b",
@@ -471,7 +471,7 @@
   "src/shaders/common.glsl": "d8599c3ee8deb704",
   "src/shaders/levels.frag.glsl": "7d4c1af036239cde"
  },
- "exoblur/exoblur_wave": {
+ "exoBlur/exoblur_wave": {
   "manifest.json": "6dd687351fe758db",
   "shaders/levels.gl430.frag": "ec3f05fc9d955a69",
   "shaders/levels.gl430.vert": "9c8eb0b7ef09e07b",
