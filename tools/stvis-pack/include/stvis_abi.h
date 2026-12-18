@@ -153,7 +153,9 @@ typedef struct StvisFrameBlock {
     float u_beat_confidence;      /* 372..375: 1 for one the look-ahead holds, the grid's lock for a guess; 0, none */
     float u_reduce_motion;        /* 376..379: 1 when the OS asks for reduced motion (the engine limits flashes already;
                                    * a preset may also calm its motion); an older host leaves it 0 */
-    float _pad_rm;                /* 380..383 */
+    float u_overlay;              /* 380..383: 1 where the surface lies over the screen, transparent where the final pass's
+                                   * alpha is under 1 (premultiplied; "screen" passes clear to (0, 0, 0, 0)); an older
+                                   * host leaves it 0 */
     float u_cover_rect[4];        /* 384..399: the player's cover in the surface, normalized (x, y, w, h), top-left
                                    * origin as u_viewport_rect, past 0..1 where the cover runs past the surface;
                                    * (0, 0, 1, 1) where none shows;
@@ -182,6 +184,7 @@ _Static_assert(sizeof(StvisFrameBlock) == 400, "StvisFrameBlock size mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_cover_rect) == 384, "StvisFrameBlock.u_cover_rect offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_beat_ahead) == 368, "StvisFrameBlock.u_beat_ahead offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_reduce_motion) == 376, "StvisFrameBlock.u_reduce_motion offset mismatch");
+_Static_assert(offsetof(StvisFrameBlock, u_overlay) == 380, "StvisFrameBlock.u_overlay offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_event_times) == 80, "StvisFrameBlock.u_event_times offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_audio_ring) == 128, "StvisFrameBlock.u_audio_ring offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_mod) == 240, "StvisFrameBlock.u_mod offset mismatch");
