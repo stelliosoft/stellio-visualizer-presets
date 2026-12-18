@@ -35,7 +35,7 @@ simulated by a GPU compute pass and drawn with GPU instancing; the quality tier 
 ## Passes
 
 `drive` (3x1 feedback: bass gust, bass-rise kick, mid creep, highs) -> `simulate` (compute, 393,216 threads) ->
-`dust` (quarter-res haze splats) -> `composite` (photo, ripples, light, haze) -> `grains` (instanced capsules).
+`dust` (eighth-res haze splats) -> `composite` (photo, ripples, light, haze) -> `grains` (instanced capsules).
 
 ## Photo
 

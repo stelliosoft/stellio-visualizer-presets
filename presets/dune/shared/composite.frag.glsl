@@ -2,7 +2,7 @@ in vec2 v_uv;
 out vec4 frag_color;
 
 // Dune Sand presets: the photo, the sand's surface reacting to the music, the dust haze. u_pass_0 = dust haze
-// (quarter res, linear), u_pass_1 = drive. The scene's look (sun, sky, grade) is in shaders/scene_fx.glsl.
+// (eighth res, linear), u_pass_1 = drive. The scene's look (sun, sky, grade) is in shaders/scene_fx.glsl.
 #include "shaders/scene.glsl"
 #include "shaders/dune_core.glsl"
 #include "shaders/dune_terrain.glsl"
@@ -104,7 +104,7 @@ void main() {
 
     col = sceneLight(col, uv, puv, gnd, zw, air, gust, kick, hiss, shimmer, glow);
 
-    // Fine dust off the crest (quarter-res splats), lit by the scene's light
+    // Fine dust off the crest (eighth-res splats), lit by the scene's light
     vec3 dust = stvis_sample_target(u_pass_0, v_uv).rgb;
     col += dust * DUST_GAIN * (0.45 + 0.6 * glow) * (1.0 + 0.4 * kick);
 
