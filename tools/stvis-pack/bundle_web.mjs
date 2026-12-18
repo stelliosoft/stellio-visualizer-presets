@@ -98,9 +98,14 @@ put(`${clangDir}/llvm-resources.tar`, tar(HEADERS.map(h => {
   return [h, full[h]];
 })));
 // The first run fetches clang's resources; a --version run takes the progress callback, so nothing is logged.
-put('clang.mjs', Buffer.from(`import { runClang as run } from './${clangDir}/bundle.js';
-await run(['clang', '--version'], {}, { stdout: null, stderr: null, fetchProgress: () => {} });
-export const runClang = run;
+const compilerMB = (fs.readdirSync(path.join(out, clangDir)).filter(f => !raw || f.endsWith('.br') || !fs.existsSync(path.join(out, clangDir, `${f}.br`)))
+  .reduce((n, f) => n + fs.statSync(path.join(out, clangDir, f)).size, 0) / 1048576).toFixed(1);
+put('clang.mjs', Buffer.from(`export const compilerMB = ${compilerMB};
+export async function load() {
+  const { runClang } = await import('./${clangDir}/bundle.js');
+  await runClang(['clang', '--version'], {}, { stdout: null, stderr: null, fetchProgress: () => {} });
+  return runClang;
+}
 `));
 let total = 0;
 for (const f of fs.readdirSync(out, { recursive: true })) {

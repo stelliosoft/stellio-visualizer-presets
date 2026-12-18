@@ -49,7 +49,8 @@ function parseArgs(argv) {
 
 function usage(err) {
   if (err) console.error(`stvis-pack: ${err}`);
-  console.error(USAGE);
+  if (!err) console.error(USAGE);
+  else console.error('npx stvis-pack --help lists the commands');
   process.exit(err ? 2 : 0);
 }
 
@@ -199,24 +200,33 @@ async function watch(o, srcDir, packer, outOf) {
 
 async function runPreview(o) {
   const src = path.resolve(o._[1] ?? usage('preview needs a preset folder or a .stvis file'));
-  let stvis = src;
-  if (fs.statSync(src, { throwIfNoEntry: false })?.isDirectory()) {
-    stvis = path.resolve(`${path.basename(src)}.stvis`);
-    await build({ ...o, output: stvis });
+  const isDir = fs.statSync(src, { throwIfNoEntry: false })?.isDirectory(), name = path.basename(src).replace(/\.stvis$/, '');
+  for (const [k, min, max] of [['width', 16, 4096], ['height', 16, 4096], ['frames', 1, 64], ['tier', 0, 3], ['start', 0, 1e5]]) {
+    if (o[k] !== undefined && !(+o[k] >= min && +o[k] <= max)) usage(`--${k}: a number from ${min} to ${max}`);
   }
-  const manifest = JSON.parse(new TextDecoder().decode(unzipSync(new Uint8Array(fs.readFileSync(stvis)))['manifest.json']));
-  const params = Object.keys(manifest.params ?? {}); // their order is their index
-  const set = (o.set ?? []).map(kv => {
-    const [id, value] = kv.split('='), i = params.indexOf(id);
-    if (i < 0 || !Number.isFinite(Number(value))) usage(`--set ${kv}: params are ${params.join(', ') || 'none'}, values numbers`);
-    return [i, Number(value)];
+  const inside = p => isDir && !path.relative(src, p).startsWith('..') && !path.relative(src, p).startsWith('.stvis');
+  if (o.output && inside(path.resolve(o.output))) usage('-o is inside the preset, which packs every picture in it: choose another folder');
+  const out = path.resolve(o.output ?? (inside(path.resolve(name)) ? path.join(src, '.stvis', name) : name)), stvis = isDir ? `${out}.stvis` : src;
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  if (isDir) await build({ ...o, output: stvis });
+  let manifest;
+  try {
+    manifest = JSON.parse(new TextDecoder().decode(unzipSync(new Uint8Array(fs.readFileSync(stvis)))['manifest.json']));
+  } catch (e) { usage(`${src} is no preset folder or .stvis file (${e.message})`); }
+  const slots = {}; // a colour takes three, each other param one
+  let next = 0;
+  for (const [id, p] of Object.entries(manifest.params ?? {})) { slots[id] = { at: next, color: p.type === 'color' }; next += p.type === 'color' ? 3 : 1; }
+  const set = (o.set ?? []).flatMap(kv => {
+    const [id, value] = kv.split('='), p = slots[id], v = !p ? null : p.color ? value?.match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i)?.slice(1).map(h => parseInt(h, 16) / 255) : value && Number.isFinite(+value) ? [+value] : null;
+    if (!v) usage(`--set ${kv}: ${Object.entries(slots).map(([k, q]) => `${k}=${q.color ? '#rrggbb' : 'number'}`).join(', ') || 'this preset has no params'}`);
+    return v.map((x, i) => [p.at + i, x]);
   });
   const times = o.at ? o.at.split(',').map(Number)
     : o.from !== undefined ? Array.from({ length: o.frames }, (_, i) => +o.from + i * (o.to - o.from) / Math.max(1, o.frames - 1)) : null;
   if (times?.some(t => !(t >= 0 && t < 13))) usage('--at, --from, --to: seconds from 0 to 13');
   let r;
   try {
-    r = await (await import('./preview.mjs')).preview(stvis, path.resolve(o.output ?? stvis.replace(/\.stvis$/, '')), { ...o, set, times, transparent: manifest.transparent });
+    r = await (await import('./preview.mjs')).preview(stvis, out, { ...o, set, times, transparent: manifest.transparent, id: manifest.id });
   } catch (e) {
     console.error(`ERROR [${e.code ?? 'E_INTERNAL'}] ${e.message}`);
     if (e.code === 'E_SHADER_COMPILE') for (const d of await wgslDiagnostics(unzipSync(new Uint8Array(fs.readFileSync(stvis))))) console.error(formatDiagnostic(d));

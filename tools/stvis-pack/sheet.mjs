@@ -7,6 +7,9 @@ const GLYPHS = Object.fromEntries(('0:699960 1:262270 2:e16870 3:e161e0 4:99f110
   + 'o:069600 p:0e9e80 q:079710 r:0b8800 s:7861e0 t:4e4300 u:099700 v:09a400 w:09bf00 x:096900 y:099710 z:0f2f00').split(' ')
   .map(g => [g.slice(0, 1), g.slice(2).padEnd(6, '0')]));
 
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; });
+const crc32 = b => { let c = ~0; for (const v of b) c = CRC[(c ^ v) & 255] ^ (c >>> 8); return ~c >>> 0; };
+
 export class Sheet {
   constructor(w, h, bg = 24) {
     this.w = w;
@@ -48,7 +51,7 @@ export class Sheet {
       b.writeUInt32BE(data.length, 0);
       b.write(type, 4, 'latin1');
       data.copy(b, 8);
-      b.writeUInt32BE(zlib.crc32(b.subarray(4, 8 + data.length)), 8 + data.length);
+      b.writeUInt32BE(crc32(b.subarray(4, 8 + data.length)), 8 + data.length);
       return b;
     };
     const head = Buffer.alloc(13);

@@ -1,33 +1,57 @@
 // The Browser Studio's own engine (WebGPU) inside Node, over the `webgpu` package (Dawn): no browser, no phone.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 
 const STUDIO = 'https://stellio.ru/visualizer/studio/';
 export const FPS = 60, RATE = 48000, AHEAD = 0.15 * RATE, WINDOW = 2048 + 1024 + AHEAD;
 const STATE_FLOATS = 40;
 
-/** The Studio's live engine, cached for an hour; offline, the cached one. */
+export const CACHE = path.join(os.homedir(), '.cache', 'stvis-pack');
+
+/** A whole download or an error: a login page or half a file never reaches the cache. */
+export async function download(url, good) {
+  const r = await fetch(url), b = Buffer.from(await r.arrayBuffer());
+  if (!r.ok || !good(b)) throw new Error(`${url}: ${r.ok ? 'not the file asked for' : `HTTP ${r.status}`}`);
+  return b;
+}
+
+/** Writes a file under another name first: a run beside this one never reads half of it. */
+export function writeWhole(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(`${file}.${process.pid}`, data);
+  fs.renameSync(`${file}.${process.pid}`, file);
+}
+
+/** The Studio's live engine, asked for again after an hour; offline, the last one. */
 async function engineDir(dir) {
   if (dir) return dir;
-  dir = path.join(os.homedir(), '.cache', 'stvis-pack', 'engine');
-  fs.mkdirSync(dir, { recursive: true });
-  const names = ['stvis_web.js', 'stvis_web.wasm', 'palette.js'], at = path.join(dir, 'fetched');
-  const age = Date.now() - (fs.statSync(at, { throwIfNoEntry: false })?.mtimeMs ?? 0);
-  if (age < 3600e3) return dir;
-  try {
-    const files = await Promise.all(names.map(async f => {
-      const r = await fetch(STUDIO + f);
-      if (!r.ok) throw new Error(`HTTP ${r.status} for ${f}`);
-      return Buffer.from(await r.arrayBuffer());
-    }));
-    names.forEach((f, i) => fs.writeFileSync(path.join(dir, f), files[i]));
-    fs.writeFileSync(at, '');
-  } catch (e) {
-    if (!fs.existsSync(at)) throw new Error(`the Studio's engine could not be downloaded from ${STUDIO}: ${e.message}`);
+  const latest = path.join(CACHE, 'engine', 'latest'), age = Date.now() - (fs.statSync(latest, { throwIfNoEntry: false })?.mtimeMs ?? 0);
+  if (age > 3600e3) {
+    try {
+      const text = b => b[0] !== 0x3c; // '<': a web page
+      const files = { 'stvis_web.js': text, 'stvis_web.wasm': b => b.readUInt32LE(0) === 0x6d736100, 'palette.js': text };
+      const got = await Promise.all(Object.entries(files).map(async ([f, good]) => [f, await download(STUDIO + f, good)]));
+      const id = crypto.createHash('sha256').update(Buffer.concat(got.map(([, b]) => b))).digest('hex').slice(0, 12);
+      for (const [f, b] of got) writeWhole(path.join(CACHE, 'engine', id, f), b);
+      writeWhole(latest, id);
+    } catch (e) {
+      if (!fs.existsSync(latest)) throw new Error(`the Studio's engine did not download: ${e.message}`);
+    }
   }
-  return dir;
+  return path.join(CACHE, 'engine', fs.readFileSync(latest, 'utf8'));
+}
+
+/** Ends the process with a word when no frame comes for 20 s: an endless loop in update.c blocks everything else. */
+function watchdog() {
+  const beat = new Int32Array(new SharedArrayBuffer(4));
+  new Worker(`const { workerData: b } = require('node:worker_threads'); let last = -1;
+    setInterval(() => { if (b[0] === last) { require('node:fs').writeSync(2, 'ERROR [E_WASM_TIMEOUT] no frame for 20 s: a loop that never ends, in update.c or a shader\\n'); process.kill(process.pid, 'SIGKILL'); } last = b[0]; }, 20000);`,
+  { eval: true, workerData: beat }).unref();
+  return beat;
 }
 
 /** A canvas as far as the engine's surface needs one: its current texture can be read back. */
@@ -53,7 +77,7 @@ export class Engine {
   static async open(stvis, { width, height, engine, tier = 0 }) {
     const dir = await engineDir(engine);
     let webgpu;
-    try { webgpu = await import('webgpu'); } catch { throw new Error('the `webgpu` package is missing: npm install webgpu'); }
+    try { webgpu = await import('webgpu'); } catch (e) { throw new Error(`the \`webgpu\` package does not load (npm install webgpu): ${e.message}`); }
     Object.assign(globalThis, webgpu.globals);
     const gpu = globalThis.__dawn = webgpu.create([]); // Dawn crashes once it is collected
     const adapter = await gpu.requestAdapter();
@@ -63,6 +87,7 @@ export class Engine {
     e.device = await adapter.requestDevice();
     e.gpuErrors = new Set();
     e.device.addEventListener('uncapturederror', ev => { ev.preventDefault(); e.gpuErrors.add(ev.error.message); });
+    e.beat = watchdog();
     e.canvas = fakeCanvas(width, height);
     globalThis.document ??= { querySelector: () => e.canvas };
     const scope = {};
@@ -133,6 +158,7 @@ export class Engine {
       (s.t / 4) % 1, 1, 2, 0, 0, 1, 1, s.reduceMotion ? 1 : 0, s.overlay ? 1 : 0], this.state >> 2);
     M._stvis_web_set_frame_state(this.state, STATE_FLOATS);
     M._stvis_web_push_pcm(this.pcm, WINDOW, 1, RATE, AHEAD, 1 / FPS, 1);
+    this.beat[0]++;
     this.check(M._stvis_web_render_frame());
     const enc = device.createCommandEncoder();
     enc.copyTextureToBuffer({ texture: this.canvas.getContext().getCurrentTexture() }, { buffer: read, bytesPerRow: pitch }, [w, h]);

@@ -21,7 +21,7 @@ export function clangPackage() {
   fs.mkdirSync(tmp, { recursive: true });
   const npm = spawnSync(`npm install --prefix "${tmp}" --no-audit --no-fund --no-save @yowasp/clang@${CLANG}`, { shell: true, encoding: 'utf8' });
   try {
-    if (npm.status !== 0) throw new PackError('E_WASM_ABI', `update.c needs clang and npm could not fetch it (a ready update.wasm needs none): ${npm.stderr.trim().split('\n').pop()}`);
+    if (npm.status !== 0) throw new PackError('E_INTERNAL', `update.c needs clang and npm could not fetch it (a ready update.wasm needs none): ${npm.stderr.match(/npm error (?!code|A complete).*/g)?.slice(0, 3).join(' ') ?? npm.stderr.trim()}`);
     if (!fs.existsSync(pkg)) fs.renameSync(tmp, home);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -40,7 +40,7 @@ async function loadClang() {
   return clang;
 }
 
-export async function nodePacker() {
+export async function nodePacker(deps = {}) {
   const shdcModule = await WebAssembly.compile(fs.readFileSync(path.join(here, 'sokol-shdc', 'sokol-shdc.wasm')));
   const rd = f => fs.readFileSync(path.join(here, f), 'utf8');
   return createPacker({
@@ -49,6 +49,7 @@ export async function nodePacker() {
     loadClang,
     prelude: Object.fromEntries(['common', 'vert', 'frag', 'comp'].map(s => [s, rd(`prelude/stvis_prelude.${s}.glsl`)])),
     abiHeader: rd('include/stvis_abi.h'),
+    ...deps,
   });
 }
 
