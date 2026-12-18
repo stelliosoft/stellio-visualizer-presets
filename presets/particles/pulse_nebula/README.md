@@ -1,6 +1,6 @@
 # Pulse Nebula
 
-131,072 compute particles in strands: a ring shaped by the circular spectrum, a torn shell around it, spiral arms and
+65,536 compute particles in strands: a ring shaped by the circular spectrum, a torn shell around it, spiral arms and
 sparks, in shades of the cover's accent colour (Palette Cover; Neon, Ember and Ice are its own colours, and Neon is
 what Cover shows without a cover). It listens to the spectrum only, never the beat.
 

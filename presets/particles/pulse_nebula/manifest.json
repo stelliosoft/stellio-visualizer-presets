@@ -3,7 +3,7 @@
   "id": "pulse_nebula",
   "name": "Pulse Nebula",
   "author": "Stellio",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "requires": ["compute"],
   "inputs": ["spectrum", "energy", "cover"],
   "optional_inputs": ["cover"],
@@ -13,11 +13,11 @@
     "chaos": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.5, "label": "Turbulence" }
   },
   "buffers": {
-    "particles": { "count": 131072, "stride": 32 }
+    "particles": { "count": 65536, "stride": 32 }
   },
   "targets": {
     "drive": { "format": "rgba32f", "width": 66, "height": 1, "feedback": true, "filter": "nearest" },
-    "scene": { "format": "rgba16f", "scale": 1.0, "feedback": true },
+    "scene": { "format": "rgba16f", "scale": 0.6, "feedback": true },
     "bloom_a": { "format": "rgba16f", "scale": 0.25 },
     "bloom_b": { "format": "rgba16f", "scale": 0.25 }
   },
@@ -26,7 +26,7 @@
     {
       "id": "simulate",
       "compute": "simulate",
-      "threads": 131072,
+      "threads": 65536,
       "buffers": ["particles"],
       "reads": ["drive", "audio"]
     },

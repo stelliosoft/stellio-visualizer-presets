@@ -68,20 +68,20 @@ void main() {
     float I;
     if (layer == 0) {
         col = palette(hk + 0.06 * key, mode);
-        I = 0.170 * a_inst_0.w * (0.35 + 0.43 * u_bass + 1.2 * low);
+        I = 0.34 * a_inst_0.w * (0.35 + 0.43 * u_bass + 1.2 * low);
         col = mix(col, vec3(1.0), 0.25 * low * key);
     } else if (layer == 1) {
         col = palette(hk + 0.30 + 0.25 * key, mode);
-        I = 0.060 * a_inst_0.w * (0.6 + 0.22 * u_energy);
+        I = 0.12 * a_inst_0.w * (0.6 + 0.22 * u_energy);
         I *= 0.3 + 0.7 * smoothstep(0.25, 0.42, length(sh) / S);        // keep the core dark
     } else if (layer == 2) {
         col = palette(hk + 0.62 + 0.35 * key, mode);
-        I = 0.10 * a_inst_0.w * (0.5 + 0.19 * u_energy + 0.6 * low);
+        I = 0.20 * a_inst_0.w * (0.5 + 0.19 * u_energy + 0.6 * low);
     } else {
         float life = clamp(a_inst_0.w / 0.35, 0.0, 1.0);
         float sp = length(vel);
         col = mix(palette(hk + 0.12 + 0.3 * key, mode), vec3(1.0), clamp(sp * 0.15 - 0.1, 0.0, 0.3));
-        I = 0.13 * life * clamp(sp * 0.6, 0.05, 2.0);
+        I = 0.19 * life * clamp(sp * 0.6, 0.05, 2.0);
     }
     if (mode == 0) {
         // Cover: the accent, the ring and sparks light, the shell mid, the galaxy's arms deep
