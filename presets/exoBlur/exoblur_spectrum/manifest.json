@@ -3,7 +3,8 @@
   "id": "exoblur_spectrum",
   "name": "ExoBlur Spectrum",
   "author": "Stellio",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "transparent": true,
   "inputs": [
     "spectrum"
   ],
