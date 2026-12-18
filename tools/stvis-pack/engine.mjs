@@ -8,7 +8,7 @@ import { Worker } from 'node:worker_threads';
 
 const STUDIO = 'https://stellio.ru/visualizer/studio/';
 export const FPS = 60, RATE = 48000, AHEAD = 0.15 * RATE, WINDOW = 2048 + 1024 + AHEAD;
-const STATE_FLOATS = 40;
+const STATE_FLOATS = 64; // more than StvisFrameState has: a field the engine adds reads 0 until this file sets it
 
 export const CACHE = path.join(os.homedir(), '.cache', 'stvis-pack');
 
@@ -101,6 +101,7 @@ export class Engine {
     e.zipAt = e.upload(e.zip);
     e.pcm = e.M._malloc(WINDOW * 4);
     e.state = e.M._malloc(STATE_FLOATS * 4);
+    e.M.HEAPF32.fill(0, e.state >> 2, (e.state >> 2) + STATE_FLOATS);
     e.size(width, height);
     return e;
   }
