@@ -4,13 +4,16 @@ out vec4 frag_color;
 
 const float PI = 3.14159265;
 
-vec3 bar_color(float f) {   // f 0 lows .. 1 highs
+vec3 own_color(float f) {   // f 0 lows .. 1 highs
     vec3 a = vec3(1.00, 0.24, 0.43);
     vec3 b = vec3(0.64, 0.35, 1.00);
     vec3 c = vec3(0.23, 0.84, 1.00);
     vec3 col = f < 0.5 ? mix(a, b, f * 2.0) : mix(b, c, f * 2.0 - 1.0);
     return pow(col, vec3(2.2));
 }
+
+// The bar's colour: the cover's accent, darker at the lows and lighter at the highs; the ring's own without a cover.
+vec3 bar_color(float f, vec4 low, vec4 high) { return mix(own_color(f), mix(low.rgb, high.rgb, f), low.a); }
 
 // Distances (px) from p to bar i and to its peak cap; p in px from the centre. The bar widens a little outward.
 vec2 bar_dist(vec2 p, int i, float side, float r0, float len, float hw, out float lvl) {
@@ -47,8 +50,10 @@ void main() {
     int i = int(floor(abs(a) / PI * float(BARS)));   // mirrored: the same bar left and right
     float hw = PI * r0 / float(BARS) * 0.32;
 
-    vec3 col = vec3(0.004, 0.005, 0.009);
-    col += vec3(0.012, 0.008, 0.022) * (0.4 + clamp(g.b, 0.0, 1.0)) * exp(-r * r / (md * md * 0.12));
+    vec4 low = stvis_fetch(u_pass_0, ivec2(BARS + 2, 0));
+    vec4 high = stvis_fetch(u_pass_0, ivec2(BARS + 3, 0));
+    vec3 col = mix(vec3(0.004, 0.005, 0.009), vec3(0.005), low.a);
+    col += mix(vec3(0.012, 0.008, 0.022), low.rgb * 0.06, low.a) * (0.4 + clamp(g.b, 0.0, 1.0)) * exp(-r * r / (md * md * 0.12));
 
     float glowR = md * 0.010;
     bool nb = u_quality < 2.0;   // neighbours' glow and caps: High and Balanced
@@ -58,7 +63,7 @@ void main() {
         if (j < 0 || j >= BARS) continue;
         float lvl;
         vec2 d = bar_dist(p, j, side, r0, len, hw, lvl);
-        vec3 bc = bar_color((float(j) + 0.5) / float(BARS));
+        vec3 bc = bar_color((float(j) + 0.5) / float(BARS), low, high);
         float body = clamp(0.5 - d.x, 0.0, 1.0);
         float cap = clamp(0.5 - d.y, 0.0, 1.0);
         col += bc * body * (0.6 + 0.8 * lvl) * 1.5;

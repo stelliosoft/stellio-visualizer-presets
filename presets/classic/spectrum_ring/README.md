@@ -1,8 +1,11 @@
 # Spectrum Ring
 
 A mirrored circular spectrum around an empty centre: bars radiate from a circle, the lows at the bottom and
-the highs at the top on both sides, coloured from cyan through violet to pink, each with a solid peak cap in its own
-colour. It listens to the spectrum only, never the beat.
+the highs at the top on both sides, each with a solid peak cap in its own colour. It listens to the spectrum only,
+never the beat.
+
+The whole ring wears the cover's accent colour (`../../shared/accent.glsl`), one end a darker shade of it and the other a
+lighter one, easing into the next cover's over a track change; without a cover it keeps its own cyan, violet and pink.
 
 ## Spectrum
 
@@ -16,5 +19,5 @@ colour. It listens to the spectrum only, never the beat.
 
 | pass | what |
 |---|---|
-| `analyze` | a 65x1 `rgba16f` feedback target (`spec:prev`): the bar levels, caps and gain from the spectrum |
+| `analyze` | a 68x1 `rgba16f` feedback target (`spec:prev`): the bar levels, caps and gain from the spectrum, the eased accent and its two shades |
 | `ring` | the ring of bars and their glow; at `u_quality` 2 and up each pixel draws its own bar only |
