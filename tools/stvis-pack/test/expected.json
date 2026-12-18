@@ -466,20 +466,20 @@
   "shaders/levels.spirv.vert": "c4ee5fd5d3903f7c",
   "shaders/levels.wgsl.frag": "e09e0c47c64eea1f",
   "shaders/levels.wgsl.vert": "65128154f04c1c3b",
-  "shaders/wave.gl430.frag": "ab40c8b5b52d6f89",
+  "shaders/wave.gl430.frag": "0cc9b49f3c063b78",
   "shaders/wave.gl430.vert": "9c8eb0b7ef09e07b",
-  "shaders/wave.gles300.frag": "d292731ca7ac058e",
+  "shaders/wave.gles300.frag": "7272c4c21077ea10",
   "shaders/wave.gles300.vert": "e85b312103f45e4d",
-  "shaders/wave.msl.frag": "7bc4c2bc2fa97cf8",
+  "shaders/wave.msl.frag": "4dfdc726508d589e",
   "shaders/wave.msl.vert": "5075fa015f9dda7a",
-  "shaders/wave.spirv.frag": "a846df47589db42d",
+  "shaders/wave.spirv.frag": "99045c8372142e85",
   "shaders/wave.spirv.vert": "c4ee5fd5d3903f7c",
-  "shaders/wave.wgsl.frag": "ece8c7c17aef29ec",
+  "shaders/wave.wgsl.frag": "0d927889759976f2",
   "shaders/wave.wgsl.vert": "65128154f04c1c3b",
   "src/README.md": "225bd30afdff0113",
   "src/manifest.json": "6dd687351fe758db",
   "src/shaders/common.glsl": "7d43d41fd866775b",
   "src/shaders/levels.frag.glsl": "9d90a47222c49ca6",
-  "src/shaders/wave.frag.glsl": "651951383183d62c"
+  "src/shaders/wave.frag.glsl": "72452828a6b50408"
  }
 }

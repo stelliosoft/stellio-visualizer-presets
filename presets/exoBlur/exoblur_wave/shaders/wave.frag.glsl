@@ -23,9 +23,12 @@ void main() {
     float swell = sin(6.2831853 * (v_uv.x * 1.5 - u_time * 0.12 * motion))
                 * (0.035 + 0.05 * clamp(u_energy, 0.0, 1.0));
     float level = clamp(eb_curve(v_uv.x), 0.0, 1.0);
-    // the crests lifted to where ExoBlur Spectrum's bars reach, never past the top
+    // the crests lifted to where ExoBlur Spectrum's bars reach
     level += 0.9 * level * level * level * (1.0 - level);
-    float top = h * clamp(0.06 + 0.94 * level + swell, 0.0, 1.0);
+    float tall = max(0.06 + 0.94 * level + swell, 0.0);
+    // a soft limit: a loud crest rounds off under the top, never cut flat by it
+    if (tall > 0.8) tall = 0.8 + 0.18 * (1.0 - exp((0.8 - tall) / 0.18));
+    float top = h * tall;
     if (u_is_playing < 0.5 && top < 0.5) top = 0.0;
     // area coverage of the fill's top edge in this pixel
     float cov = clamp(top - (px.y - 0.5), 0.0, 1.0);
