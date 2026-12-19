@@ -209,7 +209,8 @@ _Static_assert(offsetof(MeshVertex, nx) == 20, "MeshVertex.nx offset mismatch");
 _Static_assert(offsetof(MeshVertex, r) == 32, "MeshVertex.r offset mismatch");
 _Static_assert(offsetof(MeshVertex, aux0) == 48, "MeshVertex.aux0 offset mismatch");
 
-_Static_assert(sizeof(StvisFrameBlock) == STVIS_FRAME_ROWS * 16, "StvisFrameBlock size mismatch");
+_Static_assert(sizeof(StvisFrameBlock) == 432, "StvisFrameBlock size mismatch");
+_Static_assert(STVIS_FRAME_ROWS * 16 == 432, "STVIS_FRAME_ROWS mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_cover_rect) == 384, "StvisFrameBlock.u_cover_rect offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_lyric_timing) == 160, "StvisFrameBlock.u_lyric_timing offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_lyric_next_words) == 400, "StvisFrameBlock.u_lyric_next_words offset mismatch");
