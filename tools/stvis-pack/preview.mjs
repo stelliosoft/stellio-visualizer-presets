@@ -100,7 +100,7 @@ function decode(args, what) {
 }
 
 /** A file, or a free track of the Studio by a part of its title ("fireworks"), downloaded once. */
-async function readTrack(name, start) {
+async function readTrack(name, start, seconds) {
   let file = name;
   if (!fs.existsSync(name)) {
     const site = 'https://stellio.ru', list = JSON.parse(await download(`${site}/visualizer/studio/tracks/manifest.json`, b => b[0] === 0x5b));
@@ -109,7 +109,7 @@ async function readTrack(name, start) {
     file = path.join(CACHE, `${hit.id}.mp3`);
     if (!fs.existsSync(file)) writeWhole(file, await download(new URL(hit.url, site), b => b[0] !== 0x3c));
   }
-  const b = decode(['-ss', String(start), '-t', String(END + 1), '-i', file, '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], '--audio');
+  const b = decode(['-ss', String(start), ...(seconds ? ['-t', String(seconds)] : []), '-i', file, '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], '--audio');
   if (b.length < 8 * RATE) throw new Error(`--audio ${name}: no sound from ${start} s on`);
   return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~3)));
 }
@@ -120,9 +120,9 @@ const SONG = { title: 'Paper Lanterns', artist: 'The Quiet Engines', album: 'Nig
 const NEXT_SONG = { ...SONG, title: 'Slow Golden Street', genre: 'Ambient', number: 4, length: 180 };
 
 /** --lyrics: the made-up song timed by words or by lines, none, or an .lrc file. */
-function readSong(name, Text) {
+function readSong(name, Text, seconds) {
   if (name === 'none') return null;
-  if (name === 'words' || name === 'lines') return Text.sample(name, 60);
+  if (name === 'words' || name === 'lines') return Text.sample(name, seconds);
   const song = Text.parseLrc(fs.readFileSync(name, 'utf8'));
   if (!song.lines.length) throw new Error(`--lyrics ${name}: no timed line, so a preset gets no lyrics from it`);
   return song;
@@ -279,17 +279,24 @@ function textContrast(s, from, to) {
 
 /**
  * Renders the preset over music and returns the lines to print; writes <out>_sheet.png and <out>_clip.mp4.
- * o.times: only these seconds, larger, with no clip and no findings.
+ * o.times: only these seconds, larger, with no clip and no findings; with o.song, seconds of the whole song ([]: 8 over it).
  */
 export async function preview(stvis, out, o) {
   const over = o.transparent && o.over !== 'none';
-  const track = o.audio ? await readTrack(o.audio, o.start ?? 0) : referenceTrack((END + 1) * RATE);
+  const built = o.song && !o.audio && referenceTrack(MUSIC * RATE); // the built-in 10 s, round and round
+  const track = built ? Float32Array.from({ length: (o.track?.length || SONG.length) * RATE }, (_, i) => built[i % built.length])
+    : o.audio ? await readTrack(o.audio, o.song ? 0 : o.start ?? 0, o.song ? 0 : END + 1) : referenceTrack((END + 1) * RATE);
+  const length = track.length / RATE;
+  if (o.song) {
+    if (!o.times.length) o.times = [0.02, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 0.99].map(k => Math.round(k * length));
+    if (o.times.some(t => t >= length)) throw new Error(`--at: this song ends at ${Math.floor(length)} s`);
+  }
   const cover = readCover(o.cover ?? 'color'), e = await Engine.open(stvis, o), lines = [], whole = [];
   const [x0, y0, side] = coverAt(o.width, o.height), light = over && o.over === 'light';
-  const track1 = { ...SONG, ...o.track }, song = readSong(o.lyrics ?? 'words', e.Text);
-  const pos = t => (t < PAUSE ? t : t < PLAY ? PAUSE : t < NEXT ? t - 1 : t - NEXT);
-  const scene = t => ({ t, pos: pos(t), reduceMotion: o.reduceMotion, overlay: over, coverRect: over ? [x0 / o.width, y0 / o.height, side / o.width, side / o.height] : undefined, playing: t < PAUSE || t >= PLAY,
-    events: [t < PAUSE ? t + 10 : t < PLAY ? t - PAUSE : t - PLAY, t < NEXT ? t : t - NEXT, 999, 999] });
+  const track1 = { ...SONG, ...o.track, ...(o.song && { length }) }, song = readSong(o.lyrics ?? 'words', e.Text, o.song ? length : 60);
+  const pos = t => (o.song || t < PAUSE ? t : t < PLAY ? PAUSE : t < NEXT ? t - 1 : t - NEXT);
+  const scene = t => ({ t, pos: pos(t), reduceMotion: o.reduceMotion, overlay: over, coverRect: over ? [x0 / o.width, y0 / o.height, side / o.width, side / o.height] : undefined, playing: o.song || t < PAUSE || t >= PLAY,
+    events: o.song ? [t + 10, t, 999, 999] : [t < PAUSE ? t + 10 : t < PLAY ? t - PAUSE : t - PLAY, t < NEXT ? t : t - NEXT, 999, 999] });
   const begin = async () => { // half a second of silence first: the last run's sound must not ring into this one
     e.cover(cover, light);
     e.load(o.set);
@@ -338,7 +345,7 @@ export async function preview(stvis, out, o) {
   }
 
   // The track, then a pause, play and a new track with another cover
-  const rows = Array.from({ length: at(END) }, (_, f) => spectrum(track, Math.round((f / FPS) * RATE) + 1024));
+  const rows = Array.from({ length: o.song ? at(Math.max(...o.times)) + 1 : at(END) }, (_, f) => spectrum(track, Math.round((f / FPS) * RATE) + 1024));
   const found = beats(rows), strongest = found.filter(f => f > 60).sort((a, b) => rise(b) - rise(a))[0] ?? at(6);
   function rise(f) { return rows[f + 4].subarray(6, 20).reduce((s, v) => s + v, 0) - rows[f - 2].subarray(6, 20).reduce((s, v) => s + v, 0); }
   const tops = o.times ?? [...(o.audio ? [1, 3, 5, 7, 9] : [1, 3.2, 5.2, 6.8, 9.6]), PAUSE + 0.8, NEXT + 0.15, NEXT + 0.9];
@@ -346,15 +353,15 @@ export async function preview(stvis, out, o) {
   const burst = o.times ? [] : Array.from({ length: 8 }, (_, i) => strongest + i * 3);
   const last = o.times ? at(Math.max(...o.times)) : at(END) - 1;
   const clip = !o.times && o.clip && ffmpeg ? startClip(`${out}_clip.mp4`, track, o) : null;
-  const thumbs = new Map(), frames = [], bare = [], own = [];
-  let screen = over && playerScreen(o.width, o.height, light, cover), trail = null;
+  const thumbs = new Map(), frames = [], change = [], bare = [], own = [];
+  let last4, screen = over && playerScreen(o.width, o.height, light, cover), trail = null;
   await begin();
   for (let f = 0; f <= last; f++) {
-    if (f === at(NEXT)) {
+    if (f === at(NEXT) && !o.song) {
       if (cover) e.cover(readCover('next'), light);
       e.track(NEXT_SONG, song);
     }
-    if (f === at(NEXT) + 1 && cover && over) screen = playerScreen(o.width, o.height, light, readCover('next')); // a frame late: the first one shows the preset's own jump
+    if (f === at(NEXT) + 1 && !o.song && cover && over) screen = playerScreen(o.width, o.height, light, readCover('next')); // a frame late: the first one shows the preset's own jump
     const px = await e.draw(scene(f / FPS), track);
     if (over) {
       if (!o.times) own.push(cover100(px));
@@ -365,7 +372,10 @@ export async function preview(stvis, out, o) {
       const t = thumb(px, e.w, e.h, tw);
       trail = trail ? { ...t, rgb: t.rgb.map((v, i) => (light ? Math.min : Math.max)(v, trail.rgb[i])) } : t;
     }
-    frames.push(small(e, px, 4));
+    const s = small(e, px, 4);
+    change.push(f ? compare(last4, s).change : 0);
+    last4 = s;
+    if (!o.times) frames.push(s);
     if (tops.some(t => at(t) === f) || burst.includes(f)) thumbs.set(f, thumb(px, e.w, e.h, tw));
     if (o.times?.length <= 4 && tops.some(t => at(t) === f)) { // few enough to look at whole, for a detail
       const s = new Sheet(e.w, e.h), file = `${out}_${+(f / FPS).toFixed(2)}s.png`;
@@ -380,7 +390,6 @@ export async function preview(stvis, out, o) {
     if (await clip.done !== 0) throw new Error('ffmpeg failed, its words are above');
   }
 
-  const change = frames.map((s, f) => f ? compare(frames[f - 1], s).change : 0);
   if (!o.times && change[1] > 4 && change[1] > 3 * change[2]) lines.push(`START: the first frame is ${change[1].toFixed(1)} (of 100) off the next one, a blink when the preset opens: start its state where it settles`);
   if (bare.length) {
     const m = k => median(bare.map(b => b[k]));
@@ -441,7 +450,7 @@ function strip(sheet, y, rows, change, marks) {
     sheet.rect(i, y + 118 - bar, 1, bar, [110, 200, 255]);
   }
   marks.forEach(t => sheet.rect(x(t), y, 1, 118, [120, 255, 120]));
-  for (let s = 0; s < n / FPS; s++) sheet.text(x(s) + 2, y + 124, `${s}s`);
+  for (let s = 0; s < n / FPS; s += Math.ceil(n / FPS / 14)) sheet.text(x(s) + 2, y + 124, `${s}s`);
   sheet.text(4, y + 2, 'spectrum', [255, 255, 255], 1);
   sheet.text(4, y + 68, 'picture change', [255, 255, 255], 1);
 }
