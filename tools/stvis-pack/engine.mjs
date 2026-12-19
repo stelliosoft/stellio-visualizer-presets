@@ -89,7 +89,7 @@ const GAUGE = `
   }
   return vec4f(c, 1.0);
 }`;
-const GAUGE_MS = 22; // the gauge's frame on a Galaxy S22, 1080 x 2340, fitted to presets measured there: right within 2 or 3 times, no better
+const GAUGE_MS = 22; // the gauge's frame on a mid phone (Adreno 618), 1080 x 2340, fitted to presets measured there: right within 2 or 3 times, no better
 
 /** One engine drawing one preset: load, cover, draw a frame of a scene, read it back as RGBA. */
 export class Engine {

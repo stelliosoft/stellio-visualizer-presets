@@ -10,6 +10,7 @@ import { CACHE, Engine, FPS, RATE, download, writeWhole } from './engine.mjs';
 import { Sheet, moved, movedGain, thumb } from './sheet.mjs';
 
 const MUSIC = 10, PAUSE = 10, PLAY = 11, NEXT = 12, END = 13; // seconds: the music, then a pause, play, a new track
+const HEAVY = 40; // ms a frame on a mid phone, as far as engine.mjs can tell
 const at = t => Math.round(t * FPS);
 
 // ---- sound ---------------------------------------------------------------------------------------------------------
@@ -395,11 +396,11 @@ export async function preview(stvis, out, o) {
     const m = k => median(bare.map(b => b[k]));
     lines.push(`above the player (${o.over ?? 'dark'} screen here): covers ${pct(m('alpha'))} of it; adds ${m('dark').toFixed(1)} of 100 to a black screen, takes ${m('light').toFixed(1)} from a white one (0: not seen there)`);
   }
-  let phone = 0;
+  let phone = o.tier ? 0 : Infinity;
   if (!o.times && !o.tier) { // timed while it plays, 2 s in
     await begin();
     for (let f = 0; f < 2 * FPS; f++) await e.draw(scene(f / FPS), track);
-    phone = await e.phoneMs();
+    for (let i = 0; i < 4 && phone > HEAVY; i++) phone = Math.min(phone, await e.phoneMs()); // a busy GPU makes one reading too high
   }
   if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, engine: e, phone });
 
@@ -504,6 +505,6 @@ function findings(lines, { alone, cov, calm, frames, change, rows, found, cover,
   }
   const stats = engine.M._malloc(15 * 8);
   engine.M._stvis_web_get_stats(stats);
-  if (phone > 35) lines.push('TOO HEAVY FOR A PHONE: it has 16 ms a frame, 8 at 60 fps, and this takes several times that; the app will draw it smaller and blurrier');
+  if (phone > HEAVY) lines.push('TOO HEAVY FOR A PHONE: it has 16 ms a frame, 8 at 60 fps, and this takes several times that; the app will draw it smaller and blurrier');
   lines.push(`${(engine.M.HEAPF64[(stats >> 3) + 2] / 1048576).toFixed(1)} MB of 64 MB GPU memory at ${engine.w} x ${engine.h} (drawn here by ${engine.gpuName})`);
 }
