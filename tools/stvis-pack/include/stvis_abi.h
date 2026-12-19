@@ -27,6 +27,7 @@ extern "C" {
 #define STVIS_WASM_MEM_DEFAULT_KB  4096u
 #define STVIS_WASM_MEM_MAX_KB      16384u
 #define STVIS_WASM_TIMEOUT_MS      25u
+#define STVIS_WASM_SIMD_AFTER      "7.10.0" /* update.wasm may use SIMD in every Stellio after this; it and older refuse the preset */
 
 #define STVIS_LYRIC_WORDS       64u      /* timed words of a lyric line; a longer line's rest has no rectangle */
 

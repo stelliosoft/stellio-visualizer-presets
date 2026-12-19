@@ -122,6 +122,16 @@ test('an export of another signature than stvis_abi.h declares fails at its upda
   assert.match(d.message, /conflicting types for 'stvis_update'/);
 });
 
+test('a SIMD update.wasm packs with a warning naming the Stellio that refuses it; a plain one packs without', async () => {
+  const files = readTree(fixture);
+  const simd = '\n#include <wasm_simd128.h>\n__attribute__((target("simd128"))) float lanes(const float *p) {\n' +
+    '  v128_t v = wasm_f32x4_mul(wasm_v128_load(p), wasm_v128_load(p + 4));\n  return wasm_f32x4_extract_lane(v, 0) + wasm_f32x4_extract_lane(v, 3);\n}\n';
+  const { warnings } = await packer.pack({ ...files, 'update.c': enc.encode(dec.decode(files['update.c']).replace('void stvis_update(', `${simd}void stvis_update(`)
+    .replace(/(void stvis_update\(uint32_t p\) \{)/, '$1 static float g[8]; g[0] = lanes(g);')) });
+  assert.deepEqual(warnings.map(w => [w.code, w.message]), [['W_WASM_SIMD', 'uses SIMD: Stellio 7.10.0 and older refuse this preset']]);
+  assert.deepEqual((await packer.pack(files)).warnings, []);
+});
+
 test('the C compiler loads only for C source that no ready bundle holds built', async () => {
   let asked = 0;
   const p = await nodePacker({ loadClang: async () => { asked++; throw new Error('no compiler'); } });

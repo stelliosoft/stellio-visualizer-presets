@@ -36,6 +36,47 @@ const dec = new TextDecoder();
 const bytes = v => (typeof v === 'string' ? enc.encode(v) : v);
 const text = v => (typeof v === 'string' ? v : dec.decode(v));
 
+/**
+ * A module with a `v128` in a function type or a function's locals, or clang's own `simd128` mark. Any SIMD worth its
+ * name has one of them; reading every instruction would find the rest.
+ */
+export function usesSimd(wasm) {
+  const b = bytes(wasm);
+  let at = 8;
+  const u32 = () => {
+    let v = 0;
+    for (let shift = 0; ; shift += 7) {
+      const byte = b[at++];
+      v |= (byte & 0x7f) << shift;
+      if (!(byte & 0x80)) return v >>> 0;
+    }
+  };
+  while (at < b.length) {
+    const id = b[at++];
+    const size = u32();
+    const end = at + size;
+    if (id === 0 && dec.decode(b.subarray(at, end)).includes('+\x07simd128')) return true;
+    if (id === 1) {
+      for (let n = u32(); n > 0 && b[at++] === 0x60; n--) {
+        for (let list = 0; list < 2; list++) for (let k = u32(); k > 0; k--) if (b[at++] === 0x7b) return true;
+      }
+    }
+    if (id === 10) {
+      for (let n = u32(); n > 0; n--) {
+        const bodySize = u32();
+        const next = at + bodySize;
+        for (let groups = u32(); groups > 0; groups--) {
+          u32();
+          if (b[at++] === 0x7b) return true;
+        }
+        at = next;
+      }
+    }
+    at = end;
+  }
+  return false;
+}
+
 export function isSourcePath(path) {
   const parts = path.split('/');
   if (parts.some(p => p === '' || p.startsWith('.') || p === '__proto__')) return false;
@@ -534,6 +575,12 @@ export function createPacker(deps) {
       } else {
         fail('E_WASM_ABI', `Manifest declares wasm '${wpath}' but neither update.c nor prebuilt wasm exists`);
       }
+    }
+    const wasmOut = manifest.wasm && stage[manifest.wasm.path ?? 'update.wasm'];
+    if (wasmOut && usesSimd(wasmOut)) {
+      const after = /STVIS_WASM_SIMD_AFTER\s+"([0-9.]+)"/.exec(dec.decode(bytes(deps.abiHeader)))[1];
+      warnings.push({ file: manifest.wasm.path ?? 'update.wasm', line: 0, col: 0, severity: 'warning', code: 'W_WASM_SIMD',
+        message: `uses SIMD: Stellio ${after} and older refuse this preset` });
     }
     timings.wasmMs = performance.now() - t0;
 
