@@ -179,7 +179,7 @@ export class Engine {
     const out = device.createBuffer({ size: MAX * 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
     const read = device.createBuffer({ size: MAX * 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const make = device.createCommandEncoder.bind(device);
-    const time = async draw => { // ms of each pass: from the end of the one before, as a GPU starts the next one early
+    const time = async draw => { // ms of each pass: from the end of those before, as a GPU starts the next one early
       let n = 0;
       device.createCommandEncoder = desc => {
         const enc = make(desc);
@@ -204,12 +204,14 @@ export class Engine {
       await read.mapAsync(GPUMapMode.READ, 0, n * 16);
       const t = Array.from(new BigUint64Array(read.getMappedRange(0, n * 16).slice(0)), Number);
       read.unmap();
-      return Array.from({ length: n }, (_, i) => Math.max(0, t[i * 2 + 1] - Math.max(t[i * 2], i ? t[i * 2 - 1] : 0)) / 1e6);
+      let end = 0;
+      return Array.from({ length: n }, (_, i) => { const from = Math.max(t[i * 2], end); end = Math.max(end, t[i * 2 + 1]); return Math.max(0, t[i * 2 + 1] - from) / 1e6; });
     };
     for (let i = 0; i < 4; i++) preset(); // after a new size the engine may leave a frame out
     for (let i = 0; i < 24; i++) rounds.push([(await time(gauge))[0], await time(preset)]);
     const least = list => [...list].sort((a, b) => a - b)[list.length >> 2], its = least(rounds.map(r => r[0]));
-    const passes = rounds.at(-1)[1].map((_, i) => least(rounds.filter(r => i in r[1]).map(r => r[1][i])));
+    // past the preset's own come the engine's: --reduce-motion's flash limiter
+    const passes = rounds.at(-1)[1].slice(0, this.passes.length).map((_, i) => least(rounds.filter(r => i in r[1]).map(r => r[1][i])));
     return its > 12 || !its ? null : { ms: passes.reduce((a, b) => a + b, 0) / its * GAUGE_MS, passes, its };
   }
 

@@ -296,6 +296,7 @@ export async function preview(stvis, out, o) {
   const rows = Array.from({ length: o.song ? at(Math.max(...o.times)) + 1 : at(till) + 1 }, (_, f) => spectrum(track, Math.round((f / FPS) * RATE) + 1024)); // before the engine: its watchdog counts frames
   const cover = readCover(o.cover ?? 'color'), e = await Engine.open(stvis, o), lines = [], whole = [];
   e.passes = o.passes;
+  e.tier = o.tier;
   const [x0, y0, side] = coverAt(o.width, o.height), light = over && o.over === 'light';
   const track1 = { ...SONG, ...o.track, ...(o.song && { length }) }, song = readSong(o.lyrics ?? 'words', e.Text, o.song ? length : 60);
   const pos = t => (o.song || t < PAUSE ? t : t < PLAY ? PAUSE : t < NEXT ? t - 1 : t - (t < BACK ? NEXT : BACK));
@@ -410,6 +411,9 @@ export async function preview(stvis, out, o) {
 
   // The last run's frames at the same moments, when there is one
   const same = JSON.stringify([o.src, tops, tw, o.width, o.height, o.audio, o.start, o.cover, o.track, o.lyrics, o.set, o.tier, o.over, o.reduceMotion]);
+  for (const f of fs.readdirSync(os.tmpdir())) { // about 1 MB each
+    if (f.startsWith('stvis-preview-') && Date.now() - (fs.statSync(path.join(os.tmpdir(), f), { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 2 * 864e5) fs.rmSync(path.join(os.tmpdir(), f), { force: true });
+  }
   const key = crypto.createHash('sha1').update(same).digest('hex').slice(0, 12), memo = path.join(os.tmpdir(), `stvis-preview-${key}.json`);
   let before = null;
   if (!o.times) {
@@ -509,8 +513,9 @@ function findings(lines, { alone, cov, calm, frames, change, rows, found, cover,
   }
   const stats = engine.M._malloc(15 * 8);
   engine.M._stvis_web_get_stats(stats);
-  if (cost) {
-    const all = cost.passes.reduce((a, b) => a + b, 0), by = cost.passes.map((v, i) => [engine.passes[i] ?? 'the engine', Math.round(v / all * 100)]).filter(p => p[1] >= 5).sort((a, b) => b[1] - a[1]);
+  if (!cost) lines.push(`cost: not measured (${engine.tier ? 'only without --tier' : 'this GPU has no clock to read, or is a program'})`);
+  else {
+    const all = cost.passes.reduce((a, b) => a + b, 0), by = cost.passes.map((v, i) => [engine.passes[i], Math.round(v / all * 100)]).filter(p => p[1] >= 5).sort((a, b) => b[1] - a[1]);
     lines.push(`${cost.ms > HEAVY ? 'TOO HEAVY FOR A PHONE, the app will draw it smaller and blurrier' : 'cost'}: about ${Math.round(cost.ms)} ms of GPU a frame on a mid phone at full size (right within 2 times; it has 16, at 60 fps 8): ${by.map(p => `${p[0]} ${p[1]}%`).join(', ')}`);
   }
   lines.push(`${(engine.M.HEAPF64[(stats >> 3) + 2] / 1048576).toFixed(1)} MB of 64 MB GPU memory at ${engine.w} x ${engine.h} (drawn here by ${engine.gpuName})`);
