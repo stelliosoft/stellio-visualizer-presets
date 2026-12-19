@@ -557,7 +557,7 @@ export function createPacker(deps) {
     timings.shadersMs = performance.now() - t0;
 
     /* an asset shipped as is (assets/dune.jpg) is not copied again: it would count twice toward the share limit;
-     * Remix takes it from the bundle's root. src/manifest.json always ships: Remix and `unzip 'src/*'` start from it */
+     * The Studio's Edit takes it from the bundle's root. src/manifest.json always ships: Edit and `unzip 'src/*'` start from it */
     const assets = new Set((manifest.assets ?? []).map(a => a.path));
     for (const p of Object.keys(files).filter(isSourcePath)) {
       if (!assets.has(p)) stage[`src/${p}`] = bytes(files[p]);
