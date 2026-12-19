@@ -29,7 +29,9 @@ vec3 ownPalette(float t) {
 }
 
 void main() {
-    // the first u_count grains (a lower tier draws fewer) are spread over every shell and arm
+    // 4096 grains at every tier but the lowest (3277): the manifest asks for four times that, a tier draws 20..100% of it.
+    // Their order is spread over every shell and arm
+    if (gl_InstanceIndex >= int(N)) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); v_uv = vec2(2.0); v_color = vec4(0.0); v_glow = 0.0; return; }
     uint i = (uint(gl_InstanceIndex) * 1597u) & (N - 1u);
     vec4 s0 = stvis_fetch(u_vpass_0, ivec2(0, 0));
     vec4 s1 = stvis_fetch(u_vpass_0, ivec2(1, 0));
@@ -106,7 +108,7 @@ void main() {
     float seen = smoothstep(0.0, 1.0, u_transition);
     float proj = 2.15 / clamp(2.75 - p.z, 0.55, 6.0) * (0.85 + 0.15 * seen);
     vec2 fit = u_resolution.x > u_resolution.y ? vec2(u_resolution.y / u_resolution.x, 1.0) : vec2(1.0, u_resolution.x / u_resolution.y);
-    float sz = psize * proj * (u_count < 4000.0 ? 1.18 : 1.0);
+    float sz = psize * proj;
     gl_Position = vec4(p.xy * proj * fit + a_quad_pos * sz * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0), 0.0, 1.0);
     v_uv = a_quad_pos;
     v_color = vec4(col, alpha * (0.25 + 0.75 * seen));

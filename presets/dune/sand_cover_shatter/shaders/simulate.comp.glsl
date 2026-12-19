@@ -10,7 +10,7 @@ struct Grain {
 stvis_buffer(0, Grain, grains);
 
 vec3 sampleCell(vec2 bu, float A) {
-    if (u_has_cover < 0.5) return mix(vec3(0.80, 0.64, 0.44), u_palette_primary.rgb, 0.3);
+    if (u_has_cover < 0.5) return mix(vec3(0.80, 0.64, 0.44), u_palette_accent.rgb, 0.3);
     return stvis_sample_image(u_cover_tex, cropUv(bu, A)).rgb;
 }
 

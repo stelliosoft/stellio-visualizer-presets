@@ -28,6 +28,8 @@ extern "C" {
 #define STVIS_WASM_MEM_MAX_KB      16384u
 #define STVIS_WASM_TIMEOUT_MS      25u
 
+#define STVIS_LYRIC_WORDS       64u      /* timed words of a lyric line; a longer line's rest has no rectangle */
+
 #define STVIS_AUDIO_TEX_WIDTH   512u
 #define STVIS_AUDIO_TEX_HEIGHT  288u
 #define STVIS_AUDIO_ROWS_PER_SEC 120.0f
@@ -35,19 +37,19 @@ extern "C" {
 
 /*
  * Shared flat memory layout between host (stvis_core) and preset (update.wasm).
- * Identical on wasm32, arm64, x86_64: strictly 4-byte aligned uint32_t / float.
- * Additive-only evolution: future fields may ONLY be appended after offset 424.
+ * Identical on wasm32, arm64, x86_64: strictly 4-byte aligned uint32_t / float, and the text. A preset's update.wasm
+ * is compiled against this very layout: another ctx_size is refused (E_WASM_ABI), pack it again.
  */
 typedef struct StvisWasmContext {
     /* --- ABI Header (offset 0..7) --- */
     uint32_t abi_version;      /* 0: must be STVIS_ABI_VERSION (1) */
     uint32_t ctx_size;         /* 4: sizeof(StvisWasmContext) compiled into preset */
 
-    /* --- Host -> WASM (offset 8..335) --- */
+    /* --- Host -> WASM (offset 8..815) --- */
     float time;                /* 8 */
     float dt;                  /* 12 */
     float track_pos;           /* 16 */
-    float track_dur;           /* 20 */
+    float track_dur;           /* 20: 0, unknown or a live stream */
     float is_playing;          /* 24 */
     float loop_mode;           /* 28: 0=No, 1=List, 2=Track, 3=NextStop, 4=NextList */
     float shuffle;             /* 32 */
@@ -69,21 +71,39 @@ typedef struct StvisWasmContext {
     float cover_aspect;        /* 168 */
     float has_cover;           /* 172 */
     float viewport_rect[4];    /* 176..191: (x, y, w, h) normalized */
-    float palette[16];         /* 192..255: primary, secondary, accent, bg (4 x RGBA) */
-    float params[16];          /* 256..319: user parameters */
-    uint32_t budget_instances; /* 320: active tier cap <= manifest max_instances */
-    uint32_t budget_vertices;  /* 324: active tier cap <= manifest max_vertices */
-    uint32_t budget_indices;   /* 328: active tier cap <= manifest max_indices */
-    uint32_t quality_tier;     /* 332: 0=High, 1=Balanced, 2=Low-End, 3=Minimal */
+    float palette_secondary[4]; /* 192 */
+    float palette_accent[4];   /* 208 */
+    float palette_bg[4];       /* 224 */
+    float params[16];          /* 240..303: user parameters */
+    uint32_t budget_instances; /* 304: active tier cap <= manifest max_instances */
+    uint32_t budget_vertices;  /* 308: active tier cap <= manifest max_vertices */
+    uint32_t budget_indices;   /* 312: active tier cap <= manifest max_indices */
+    uint32_t quality_tier;     /* 316: 0=High, 1=Balanced, 2=Low-End, 3=Minimal */
+    float lyric_timing;        /* 320: the lyrics, as u_lyric_* and u_has_lyrics */
+    float has_lyrics;          /* 324 */
+    float lyric_progress;      /* 328 */
+    float lyric_word;          /* 332 */
+    float lyric_word_progress; /* 336 */
+    float lyric_words;         /* 340 */
+    float lyric_next_words;    /* 344 */
+    float track_number;        /* 348: the track, as u_track_*, u_album_track, u_year */
+    float track_count;         /* 352 */
+    float album_track;         /* 356 */
+    float year;                /* 360 */
+    float track_seed;          /* 364 */
+    char title[128];           /* 368: UTF-8, zero terminated, cut between characters; "" unknown */
+    char artist[128];          /* 496 */
+    char album[128];           /* 624 */
+    char genre[64];            /* 752 */
 
-    /* --- WASM -> Host (offset 336..423) --- */
-    float uniforms[16];        /* 336..399: mapped directly to shader u_mod[0..3] */
-    uint32_t instance_count;   /* 400 */
-    uint32_t vertex_count;     /* 404 */
-    uint32_t index_count;      /* 408 */
-    uint32_t instance_ptr;     /* 412: WASM linear-memory offset -> ParticleInstance[] */
-    uint32_t vertex_ptr;       /* 416: WASM linear-memory offset -> MeshVertex[] */
-    uint32_t index_ptr;        /* 420: WASM linear-memory offset -> uint32_t[] */
+    /* --- WASM -> Host (offset 816..903) --- */
+    float uniforms[16];        /* 816..879: mapped directly to shader u_mod[0..3] */
+    uint32_t instance_count;   /* 880 */
+    uint32_t vertex_count;     /* 884 */
+    uint32_t index_count;      /* 888 */
+    uint32_t instance_ptr;     /* 892: WASM linear-memory offset -> ParticleInstance[] */
+    uint32_t vertex_ptr;       /* 896: WASM linear-memory offset -> MeshVertex[] */
+    uint32_t index_ptr;        /* 900: WASM linear-memory offset -> uint32_t[] */
 } StvisWasmContext;
 
 #if defined(__wasm__) && !defined(__EMSCRIPTEN__)
@@ -109,8 +129,8 @@ typedef struct MeshVertex {
     float aux0, aux1, aux2, aux3; /* location 4: vec4 a_aux (offset 48) */
 } MeshVertex;
 
-/* 400 bytes = 25 x vec4 standard shader uniform block (SG_UNIFORMLAYOUT_STD140); a preset packed for 23 or 24 rows
- * (368 or 384 bytes, before u_beat_ahead or u_cover_rect) reads its rows and ignores the rest */
+/* The standard shader uniform block (SG_UNIFORMLAYOUT_STD140), STVIS_FRAME_ROWS x vec4: the preludes declare the same */
+#define STVIS_FRAME_ROWS 27
 typedef struct StvisFrameBlock {
     float u_resolution[2];        /* 0..7 */
     float u_screen_res[2];        /* 8..15 */
@@ -120,7 +140,7 @@ typedef struct StvisFrameBlock {
     float u_frame;                /* 40..43 */
     float u_dpi;                  /* 44..47 */
     float u_track_pos;            /* 48..51 */
-    float u_track_dur;            /* 52..55 */
+    float u_track_dur;            /* 52..55: 0, unknown or a live stream */
     float u_is_playing;           /* 56..59 */
     float u_loop_mode;            /* 60..63 */
     float u_shuffle;              /* 64..67 */
@@ -139,9 +159,12 @@ typedef struct StvisFrameBlock {
     float u_audio_ring[4];        /* 128..143 */
     float u_cover_aspect;         /* 144..147 */
     float u_has_cover;            /* 148..151 */
-    float u_lyric_progress;       /* 152..155 */
-    float u_has_lyrics;           /* 156..159 */
-    float u_palette_primary[4];   /* 160..175 */
+    float u_lyric_progress;       /* 152..155: the sung line's share played */
+    float u_has_lyrics;           /* 156..159: 1 while a line is sung */
+    float u_lyric_timing;         /* 160..163: 0 no lyrics, 1 the lines are timed, 2 the words are */
+    float u_lyric_word;           /* 164..167: the word sung, or the last one sung; -1 before the first and at timing 1 */
+    float u_lyric_word_progress;  /* 168..171 */
+    float u_lyric_words;          /* 172..175: in the sung line */
     float u_palette_secondary[4]; /* 176..191 */
     float u_palette_accent[4];    /* 192..207 */
     float u_palette_bg[4];        /* 208..223 */
@@ -149,25 +172,33 @@ typedef struct StvisFrameBlock {
     float u_mod[16];              /* 240..303 (vec4[4]) */
     float u_param[16];            /* 304..367 (vec4[4]) */
     float u_beat_ahead;           /* 368..371: seconds until the next beat, the look-ahead's or the beat grid's guess; -1,
-                                   * none (an older host sends 23 rows: 0 on GL, stray bytes on Metal) */
+                                   * none */
     float u_beat_confidence;      /* 372..375: 1 for one the look-ahead holds, the grid's lock for a guess; 0, none */
     float u_reduce_motion;        /* 376..379: 1 when the OS asks for reduced motion (the engine limits flashes already;
-                                   * a preset may also calm its motion); an older host leaves it 0 */
-    float _pad_rm;                /* 380..383 */
+                                   * a preset may also calm its motion) */
+    float u_overlay;              /* 380..383: 1 where the surface lies over the screen, transparent where the final pass's
+                                   * alpha is under 1 (premultiplied; "screen" passes clear to (0, 0, 0, 0)) */
     float u_cover_rect[4];        /* 384..399: the player's cover in the surface, normalized (x, y, w, h), top-left
                                    * origin as u_viewport_rect, past 0..1 where the cover runs past the surface;
-                                   * (0, 0, 1, 1) where none shows;
-                                   * an older host sends 24 rows: 0 on GL, stray bytes on Metal */
+                                   * (0, 0, 1, 1) where none shows */
+    float u_lyric_next_words;     /* 400..403: in the next line */
+    float u_track_number;         /* 404..407: 1-based place in the queue; 0 unknown, as for the three below */
+    float u_track_count;          /* 408..411: tracks in the queue */
+    float u_album_track;          /* 412..415: the number on its album */
+    float u_year;                 /* 416..419 */
+    float u_track_seed;           /* 420..423: 0..1 from title, artist and album: one song, one number, everywhere */
+    float u_pad[2];               /* 424..431 */
 } StvisFrameBlock;
 
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
-_Static_assert(sizeof(StvisWasmContext) == 424, "StvisWasmContext ABI size mismatch");
+_Static_assert(sizeof(StvisWasmContext) == 904, "StvisWasmContext ABI size mismatch");
 _Static_assert(offsetof(StvisWasmContext, time) == 8, "StvisWasmContext.time offset mismatch");
 _Static_assert(offsetof(StvisWasmContext, bands) == 88, "StvisWasmContext.bands offset mismatch");
-_Static_assert(offsetof(StvisWasmContext, budget_instances) == 320, "StvisWasmContext.budget_instances offset mismatch");
-_Static_assert(offsetof(StvisWasmContext, uniforms) == 336, "StvisWasmContext.uniforms offset mismatch");
-_Static_assert(offsetof(StvisWasmContext, instance_count) == 400, "StvisWasmContext.instance_count offset mismatch");
-_Static_assert(offsetof(StvisWasmContext, index_ptr) == 420, "StvisWasmContext.index_ptr offset mismatch");
+_Static_assert(offsetof(StvisWasmContext, budget_instances) == 304, "StvisWasmContext.budget_instances offset mismatch");
+_Static_assert(offsetof(StvisWasmContext, title) == 368, "StvisWasmContext.title offset mismatch");
+_Static_assert(offsetof(StvisWasmContext, uniforms) == 816, "StvisWasmContext.uniforms offset mismatch");
+_Static_assert(offsetof(StvisWasmContext, instance_count) == 880, "StvisWasmContext.instance_count offset mismatch");
+_Static_assert(offsetof(StvisWasmContext, index_ptr) == 900, "StvisWasmContext.index_ptr offset mismatch");
 
 _Static_assert(sizeof(ParticleInstance) == 32, "ParticleInstance ABI size mismatch");
 _Static_assert(offsetof(ParticleInstance, r) == 16, "ParticleInstance.r offset mismatch");
@@ -178,10 +209,14 @@ _Static_assert(offsetof(MeshVertex, nx) == 20, "MeshVertex.nx offset mismatch");
 _Static_assert(offsetof(MeshVertex, r) == 32, "MeshVertex.r offset mismatch");
 _Static_assert(offsetof(MeshVertex, aux0) == 48, "MeshVertex.aux0 offset mismatch");
 
-_Static_assert(sizeof(StvisFrameBlock) == 400, "StvisFrameBlock size mismatch");
+_Static_assert(sizeof(StvisFrameBlock) == 432, "StvisFrameBlock size mismatch");
+_Static_assert(STVIS_FRAME_ROWS * 16 == 432, "STVIS_FRAME_ROWS mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_cover_rect) == 384, "StvisFrameBlock.u_cover_rect offset mismatch");
+_Static_assert(offsetof(StvisFrameBlock, u_lyric_timing) == 160, "StvisFrameBlock.u_lyric_timing offset mismatch");
+_Static_assert(offsetof(StvisFrameBlock, u_lyric_next_words) == 400, "StvisFrameBlock.u_lyric_next_words offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_beat_ahead) == 368, "StvisFrameBlock.u_beat_ahead offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_reduce_motion) == 376, "StvisFrameBlock.u_reduce_motion offset mismatch");
+_Static_assert(offsetof(StvisFrameBlock, u_overlay) == 380, "StvisFrameBlock.u_overlay offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_event_times) == 80, "StvisFrameBlock.u_event_times offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_audio_ring) == 128, "StvisFrameBlock.u_audio_ring offset mismatch");
 _Static_assert(offsetof(StvisFrameBlock, u_mod) == 240, "StvisFrameBlock.u_mod offset mismatch");

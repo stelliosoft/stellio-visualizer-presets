@@ -5,10 +5,11 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { canvasMaker } from './node.mjs';
 
 const STUDIO = 'https://stellio.ru/visualizer/studio/';
 export const FPS = 60, RATE = 48000, AHEAD = 0.15 * RATE, WINDOW = 2048 + 1024 + AHEAD;
-const STATE_FLOATS = 40;
+const STATE_FLOATS = 64; // more than StvisFrameState has: a field the engine adds reads 0 until this file sets it
 
 export const CACHE = path.join(os.homedir(), '.cache', 'stvis-pack');
 
@@ -29,20 +30,20 @@ export function writeWhole(file, data) {
 /** The Studio's live engine, asked for again after an hour; offline, the last one. */
 async function engineDir(dir) {
   if (dir) return dir;
-  const latest = path.join(CACHE, 'engine', 'latest'), age = Date.now() - (fs.statSync(latest, { throwIfNoEntry: false })?.mtimeMs ?? 0);
+  const latest = path.join(CACHE, 'engine2', 'latest'), age = Date.now() - (fs.statSync(latest, { throwIfNoEntry: false })?.mtimeMs ?? 0);
   if (age > 3600e3) {
     try {
       const text = b => b[0] !== 0x3c; // '<': a web page
-      const files = { 'stvis_web.js': text, 'stvis_web.wasm': b => b.readUInt32LE(0) === 0x6d736100, 'palette.js': text };
+      const files = { 'stvis_web.js': text, 'stvis_web.wasm': b => b.readUInt32LE(0) === 0x6d736100, 'palette.js': text, 'text.js': text };
       const got = await Promise.all(Object.entries(files).map(async ([f, good]) => [f, await download(STUDIO + f, good)]));
       const id = crypto.createHash('sha256').update(Buffer.concat(got.map(([, b]) => b))).digest('hex').slice(0, 12);
-      for (const [f, b] of got) writeWhole(path.join(CACHE, 'engine', id, f), b);
+      for (const [f, b] of got) writeWhole(path.join(CACHE, 'engine2', id, f), b);
       writeWhole(latest, id);
     } catch (e) {
       if (!fs.existsSync(latest)) throw new Error(`the Studio's engine did not download: ${e.message}`);
     }
   }
-  return path.join(CACHE, 'engine', fs.readFileSync(latest, 'utf8'));
+  return path.join(CACHE, 'engine2', fs.readFileSync(latest, 'utf8'));
 }
 
 /** Ends the process with a word when no frame comes for 20 s: an endless loop in update.c blocks everything else. */
@@ -72,6 +73,24 @@ function fakeCanvas(width, height) {
   return canvas;
 }
 
+// What the preset's frame is timed against: 12 bent texture reads a pixel
+const GAUGE = `
+@group(0) @binding(0) var t: texture_2d<f32>;
+@group(0) @binding(1) var s: sampler;
+@vertex fn v(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(vec2f(f32(i & 1u), f32(i >> 1u)) * 4.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn f(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  var u = p.xy / 2340.0;
+  var c = vec3f(0.0);
+  for (var i = 0; i < 12; i++) {
+    u += 0.1 * vec2f(sin(u.y * 3.1 + c.x), cos(u.x * 2.7 + c.y)) * exp(-dot(u, u));
+    c += textureSampleLevel(t, s, u, 0.0).rgb * 0.1;
+  }
+  return vec4f(c, 1.0);
+}`;
+const GAUGE_MS = 22; // the gauge's frame on a mid phone (Adreno 618), 1080 x 2340, fitted to presets measured there: right within 2 times
+
 /** One engine drawing one preset: load, cover, draw a frame of a scene, read it back as RGBA. */
 export class Engine {
   static async open(stvis, { width, height, engine, tier = 0 }) {
@@ -79,20 +98,22 @@ export class Engine {
     let webgpu;
     try { webgpu = await import('webgpu'); } catch (e) { throw new Error(`the \`webgpu\` package does not load (npm install webgpu): ${e.message}`); }
     Object.assign(globalThis, webgpu.globals);
-    const gpu = globalThis.__dawn = webgpu.create([]); // Dawn crashes once it is collected
+    const gpu = globalThis.__dawn = webgpu.create(['disable-dawn-features=timestamp_quantization']); // Dawn crashes once it is collected
     const adapter = await gpu.requestAdapter();
     if (!adapter) throw new Error('no GPU for WebGPU (Linux without one: install a software Vulkan, e.g. mesa-vulkan-drivers)');
     const e = new Engine();
     e.gpuName = adapter.info?.description || adapter.info?.device || adapter.info?.vendor || 'GPU';
-    e.device = await adapter.requestDevice();
+    e.clocked = adapter.features.has('timestamp-query');
+    e.device = await adapter.requestDevice({ requiredFeatures: e.clocked ? ['timestamp-query'] : [] });
     e.gpuErrors = new Set();
     e.device.addEventListener('uncapturederror', ev => { ev.preventDefault(); e.gpuErrors.add(ev.error.message); });
     e.beat = watchdog();
     e.canvas = fakeCanvas(width, height);
     globalThis.document ??= { querySelector: () => e.canvas };
     const scope = {};
-    new Function('window', 'globalThis', fs.readFileSync(path.join(dir, 'palette.js'), 'utf8'))(scope, scope);
+    for (const f of ['palette.js', 'text.js']) new Function('globalThis', fs.readFileSync(path.join(dir, f), 'utf8'))(scope);
     e.Palette = scope.StvisPalette;
+    e.Text = scope.StvisText;
     const factory = createRequire(import.meta.url)(path.join(dir, 'stvis_web.js'));
     e.M = await factory({ preinitializedWebGPUDevice: e.device, printErr: () => {} });
     e.check(e.M.ccall('stvis_web_init', 'number', ['string', 'number', 'number', 'number', 'number'], ['#canvas', width, height, 2, 0]));
@@ -101,6 +122,7 @@ export class Engine {
     e.zipAt = e.upload(e.zip);
     e.pcm = e.M._malloc(WINDOW * 4);
     e.state = e.M._malloc(STATE_FLOATS * 4);
+    e.M.HEAPF32.fill(0, e.state >> 2, (e.state >> 2) + STATE_FLOATS);
     e.size(width, height);
     return e;
   }
@@ -126,36 +148,135 @@ export class Engine {
     this.read = this.device.createBuffer({ size: this.pitch * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   }
 
+  /**
+   * What a frame costs: { ms: very roughly on a phone, passes: each pass's share, in the manifest's order }, from the
+   * GPU's own clock, so other work here hardly shows. Null where the GPU has no clock or is none. The last moment plays on.
+   */
+  async cost() {
+    const { M, device } = this, [w, h] = [1080, 2340], MAX = 40, rounds = [];
+    if (!this.clocked) return null;
+    this.size(w, h);
+    const texture = (tw, th) => device.createTexture({ size: [tw, th], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+    const module = device.createShaderModule({ code: GAUGE });
+    const pipe = device.createRenderPipeline({ layout: 'auto', vertex: { module }, fragment: { module, targets: [{ format: 'rgba8unorm' }] } });
+    const view = texture(w, h).createView(), bind = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
+      { binding: 0, resource: texture(256, 256).createView() },
+      { binding: 1, resource: device.createSampler({ magFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' }) }] });
+    const gauge = () => {
+      const enc = device.createCommandEncoder(), p = enc.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store' }] });
+      p.setPipeline(pipe);
+      p.setBindGroup(0, bind);
+      p.draw(3);
+      p.end();
+      device.queue.submit([enc.finish()]);
+    };
+    const preset = () => {
+      M.HEAPF32[this.state >> 2] += 1 / FPS;
+      M._stvis_web_set_frame_state(this.state, STATE_FLOATS);
+      this.check(M._stvis_web_render_frame());
+    };
+    const set = device.createQuerySet({ type: 'timestamp', count: MAX * 2 });
+    const out = device.createBuffer({ size: MAX * 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+    const read = device.createBuffer({ size: MAX * 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const make = device.createCommandEncoder.bind(device);
+    const time = async draw => { // ms of each pass: from the end of those before, as a GPU starts the next one early
+      let n = 0;
+      device.createCommandEncoder = desc => {
+        const enc = make(desc);
+        for (const k of ['beginRenderPass', 'beginComputePass']) {
+          const begin = enc[k].bind(enc);
+          enc[k] = (pass = {}) => {
+            if (n === MAX) return begin(pass);
+            n++;
+            return begin({ ...pass, timestampWrites: { querySet: set, beginningOfPassWriteIndex: n * 2 - 2, endOfPassWriteIndex: n * 2 - 1 } });
+          };
+        }
+        return enc;
+      };
+      this.beat[0]++;
+      draw();
+      delete device.createCommandEncoder;
+      if (!n) return [];
+      const enc = make();
+      enc.resolveQuerySet(set, 0, n * 2, out, 0);
+      enc.copyBufferToBuffer(out, 0, read, 0, n * 16);
+      device.queue.submit([enc.finish()]);
+      await read.mapAsync(GPUMapMode.READ, 0, n * 16);
+      const t = Array.from(new BigUint64Array(read.getMappedRange(0, n * 16).slice(0)), Number);
+      read.unmap();
+      let end = 0;
+      return Array.from({ length: n }, (_, i) => { const from = Math.max(t[i * 2], end); end = Math.max(end, t[i * 2 + 1]); return Math.max(0, t[i * 2 + 1] - from) / 1e6; });
+    };
+    for (let i = 0; i < 4; i++) preset(); // after a new size the engine may leave a frame out
+    for (let i = 0; i < 24; i++) rounds.push([(await time(gauge))[0], await time(preset)]);
+    const least = list => [...list].sort((a, b) => a - b)[list.length >> 2], its = least(rounds.map(r => r[0]));
+    // past the preset's own come the engine's: --reduce-motion's flash limiter
+    const passes = rounds.at(-1)[1].slice(0, this.passes.length).map((_, i) => least(rounds.filter(r => i in r[1]).map(r => r[1][i])));
+    return its > 12 || !its ? null : { ms: passes.reduce((a, b) => a + b, 0) / its * GAUGE_MS, passes, its };
+  }
+
   /** The preset from its first frame, with its params ([index, value]). */
   load(params = []) {
     this.check(this.M._stvis_web_load_zip(this.zipAt, this.zip.length, 0));
     for (const [i, v] of params) this.M._stvis_web_set_param(i, v);
   }
 
-  /** cover: { rgba, w, h } or null; the palette follows it as in the app. */
-  cover(cover, skin = 'classic') {
+  /** cover: { rgba, w, h } or null; the palette follows it as in the app, its ground the player's (light: a light screen). */
+  cover(cover, light = false) {
     if (cover) {
       const p = this.upload(cover.rgba);
       this.M._stvis_web_set_cover(p, cover.w, cover.h);
       this.M._free(p);
     } else this.M._stvis_web_set_cover(0, 0, 0);
-    this.palette = this.Palette.of(cover ? this.Palette.average(cover.rgba, cover.w, cover.h) : null, skin, 0).floats;
+    this.palette = this.Palette.of(cover ? this.Palette.average(cover.rgba, cover.w, cover.h) : null, 'classic', 0).floats;
+    if (light) this.palette = [...this.palette.slice(0, 8), 0.9047, 0.9047, 0.9387, 0]; // #F4F4F8, linear, as a light skin's
   }
 
-  lyrics(rgba, w, h) {
-    const p = this.upload(rgba);
-    this.M._stvis_web_set_lyrics(p, w, h);
-    this.M._free(p);
+  /** Uploads each array (null stays 0), calls f with their addresses, frees them. */
+  lend(arrays, f) {
+    const at = arrays.map(a => (a ? this.upload(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)) : 0));
+    f(...at);
+    at.forEach(p => p && this.M._free(p));
   }
 
-  /** One frame at s.t seconds (s: the moment's { t, playing, events, reduceMotion, overlay }) over track, mono PCM or null. */
+  /**
+   * The track now playing: { title, artist, album, genre, number, count, albumTrack, year, length }; its song
+   * (StvisText's, null: no lyrics) and its texts are drawn when the preset reads them.
+   */
+  track(track, song) {
+    const { M, Text } = this, reads = M._stvis_web_reads();
+    this.now = track;
+    this.seed = Text.seed(track);
+    this.lend([Text.names(track)], p => M._stvis_web_set_track_names(p, Text.names(track).length));
+    if (reads & 2) {
+      const t = Text.trackText(canvasMaker(), track);
+      this.lend([t.coverage, t.boxes], (p, b) => M._stvis_web_set_track_text(p, t.width, t.height, b));
+    }
+    this.song = reads & 1 && song?.lines.length ? song : null;
+    this.line = null;
+    M._stvis_web_set_lyrics(0, 0, 0, 0, 0);
+  }
+
+  /** The line sung at track position pos and the next one, sent when they change. */
+  sing(pos) {
+    if (!this.song) return;
+    const i = this.Text.lineAt(this.song, pos);
+    if (i === this.line) return;
+    this.line = i;
+    const l = this.Text.lyrics(canvasMaker(), this.song, i);
+    this.lend([l.sung, l.next, l.data], (a, b, d) => this.M._stvis_web_set_lyrics(a, b, l.width, l.height, d));
+  }
+
+  /** One frame at s.t seconds, s.pos of its track (s: the moment's { t, pos, playing, events, reduceMotion, overlay, coverRect }) over track, mono PCM or null. */
   async draw(s, track) {
     const { M, w, h, pitch, read, device } = this;
     const end = Math.round(s.t * RATE) + AHEAD, win = new Float32Array(WINDOW), from = end - WINDOW;
     if (track && s.playing) win.set(track.subarray(Math.max(0, from), Math.max(0, Math.min(end, track.length))), Math.max(0, -from));
     M.HEAPF32.set(win, this.pcm >> 2);
-    M.HEAPF32.set([s.t, 1 / FPS, s.pos ?? s.t, 180, s.playing ? 1 : 0, 1, 0, ...s.events, 0, 0, 1, 1, ...this.palette,
-      (s.t / 4) % 1, 1, 2, 0, 0, 1, 1, s.reduceMotion ? 1 : 0, s.overlay ? 1 : 0], this.state >> 2);
+    this.sing(s.pos);
+    const n = this.now;
+    M.HEAPF32.set([s.t, 1 / FPS, s.pos, n.length, s.playing ? 1 : 0, 1, 0, ...s.events, 0, 0, 1, 1, ...this.palette,
+      2, ...(s.coverRect ?? [0, 0, 1, 1]), s.reduceMotion ? 1 : 0, s.overlay ? 1 : 0, 0, n.number, n.count, n.albumTrack, n.year, this.seed], this.state >> 2);
     M._stvis_web_set_frame_state(this.state, STATE_FLOATS);
     M._stvis_web_push_pcm(this.pcm, WINDOW, 1, RATE, AHEAD, 1 / FPS, 1);
     this.beat[0]++;

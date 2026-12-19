@@ -1,8 +1,8 @@
-// stvis/1 fragment prelude: frame block at binding 1; canonical textures 0..10 (samplers 0..10).
+// stvis/1 fragment prelude: frame block at binding 1; canonical textures 0..10, 15, 16 (samplers 0..10, 12, 13).
 precision highp float;
 
 layout(binding=1) uniform stvis_fs_frame {
-    vec4 _stvis_f[25];
+    vec4 _stvis_f[27];
 };
 
 layout(binding=0) uniform texture2D u_audio_tex;
@@ -27,6 +27,11 @@ layout(binding=9) uniform texture2D u_pass_2;
 layout(binding=9) uniform sampler   u_pass_2_smp;
 layout(binding=10) uniform texture2D u_pass_3;
 layout(binding=10) uniform sampler   u_pass_3_smp;
+layout(binding=15) uniform texture2D u_track_text_tex;
+layout(binding=12) uniform sampler   u_track_text_tex_smp;
+layout(binding=16) uniform texture2D u_text_data;
+layout(binding=13) uniform sampler   u_text_data_smp;
+#define _stvis_text_data sampler2D(u_text_data, u_text_data_smp)
 
 // @stvis_common
 

@@ -22,7 +22,7 @@ void main() {
     float breathe = d1.w;
 
     // ground: deep dusk over warm sand, tinted by the cover; a glow under the cover breathes with the bass
-    vec3 sandTone = mix(vec3(0.34, 0.24, 0.16), u_palette_primary.rgb, 0.25);
+    vec3 sandTone = mix(vec3(0.34, 0.24, 0.16), u_palette_accent.rgb, 0.25);
     vec3 sky = mix(vec3(0.035, 0.03, 0.04), u_palette_bg.rgb * 0.35, 0.5);
     float yy = v_uv.y;
     vec3 col = mix(sandTone * 0.42, sky, smoothstep(0.0, 0.85, yy));
@@ -40,7 +40,7 @@ void main() {
         Flight f = flightOf(cell, big, gat, stvis_fetch(u_pass_0, ivec2(5, 0)).w);
         if (f.kind < 0.5) {
             vec3 c = stvis_sample_image(u_cover_tex, cropUv(b, box.z / box.w)).rgb;
-            if (u_has_cover < 0.5) c = mix(vec3(0.80, 0.64, 0.44), u_palette_primary.rgb, 0.3);
+            if (u_has_cover < 0.5) c = mix(vec3(0.80, 0.64, 0.44), u_palette_accent.rgb, 0.3);
             col = c;
         } else {
             // the hole a grain left: the ground, darker under the sand cover so the grains stand out

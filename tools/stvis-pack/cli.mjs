@@ -18,8 +18,11 @@ const USAGE = `usage:
   stvis-pack preview <preset_dir | preset.stvis> [-o prefix]
                    packs, plays 10 s of music, a pause and a new track; prints what the picture does and writes
                    <prefix>_sheet.png (stills, what moved, the spectrum); --clip: also <prefix>_clip.mp4 with sound
-                   only some moments: --at 3.2,4.5 | --from 3 --to 4 --frames 12
+                   only some moments, 0 to 30 s (a pause at 10, another track at 12, the first again at 22): --at 3.2,4.5 (up to 4: each whole too, for a detail) | --from 3 --to 4 --frames 12
+                   the whole song, start to end at its real length: --song (8 stills) | --song --at 60,170
                    conditions: --audio <file | part of a Studio track's title> --start SEC
+                   --lyrics <words | lines | none | file.lrc> --track title=...,artist=...,album=...,genre=...,
+                     number=3,count=12,albumTrack=3,year=2024,length=215
                    --cover <file | color | dark | light | none> --set param=value (repeat) --tier 0..3
                    --over <dark | light | none> (a transparent preset's screen) --reduce-motion --width W --height H
   stvis-pack verify <preset.stvis> [--preview out.webp] [--sheet out.png] [--mp4 out.mp4] [--frames N]
@@ -28,7 +31,7 @@ const USAGE = `usage:
 function parseArgs(argv) {
   const opts = { _: [], frames: argv[0] === 'preview' ? 8 : 600, width: 540, height: 960 };
   const valued = { '-o': 'output', '--output': 'output', '--frames': 'frames', '--width': 'width', '--height': 'height',
-    '--sheet': 'sheet', '--mp4': 'mp4', '--headless': 'headless', '--preview': 'preview', '--audio': 'audio', '--start': 'start', '--cover': 'cover',
+    '--sheet': 'sheet', '--mp4': 'mp4', '--headless': 'headless', '--preview': 'preview', '--audio': 'audio', '--start': 'start', '--cover': 'cover', '--lyrics': 'lyrics',
     '--engine': 'engine',
     '--at': 'at', '--from': 'from', '--to': 'to', '--tier': 'tier', '--over': 'over' };
   for (let i = 0; i < argv.length; i++) {
@@ -36,8 +39,9 @@ function parseArgs(argv) {
     if (a in valued) {
       if (i + 1 >= argv.length) usage(`${a} needs a value`);
       opts[valued[a]] = ['frames', 'width', 'height', 'tier'].includes(valued[a]) ? parseInt(argv[++i], 10) : argv[++i];
-    } else if (a === '--set') (opts.set ??= []).push(argv[++i] ?? usage('--set needs param=value'));
-    else if (a === '--clip') opts.clip = true;
+    } else if (a === '--track') opts.track = trackOf(argv[++i] ?? '');
+    else if (a === '--set') (opts.set ??= []).push(argv[++i] ?? usage('--set needs param=value'));
+    else if (a === '--clip' || a === '--song') opts[a.slice(2)] = true;
     else if (a === '--reduce-motion') opts.reduceMotion = true;
     else if (a === '--watch' || a === '--verify') opts[a.slice(2)] = true;
     else if (a === '-h' || a === '--help') usage();
@@ -45,6 +49,17 @@ function parseArgs(argv) {
     else opts._.push(a);
   }
   return opts;
+}
+
+/** title=...,number=3 as an object; a comma inside a value stays in it. */
+function trackOf(s) {
+  const texts = ['title', 'artist', 'album', 'genre'], numbers = ['number', 'count', 'albumTrack', 'year', 'length'], out = {};
+  for (const part of s.split(new RegExp(`,\\s*(?=(?:${[...texts, ...numbers].join('|')})=)`))) {
+    const [, key, value] = /^(\w+)=(.*)$/s.exec(part) ?? [], number = numbers.includes(key);
+    if (!(number ? value && +value >= 0 : texts.includes(key))) usage(`--track ${part}: ${texts.join('=, ')}= take a text, ${numbers.join('=, ')}= a number`);
+    out[key] = number ? +value : value;
+  }
+  return out;
 }
 
 function usage(err) {
@@ -223,19 +238,21 @@ async function runPreview(o) {
   });
   const times = o.at ? o.at.split(',').map(Number)
     : o.from !== undefined ? Array.from({ length: o.frames }, (_, i) => +o.from + i * (o.to - o.from) / Math.max(1, o.frames - 1)) : null;
-  if (times?.some(t => !(t >= 0 && t < 13))) usage('--at, --from, --to: seconds from 0 to 13');
+  if (times?.some(t => !(t >= 0 && (o.song || t <= 30)))) usage('--at, --from, --to: seconds from 0 to 30 (a pause at 10, another track at 12, the first one again at 22), or of the whole song with --song');
+  if (o.song && (o.start || o.clip)) usage('--song plays the whole song and writes stills: no --start, no --clip');
   let r;
   try {
-    r = await (await import('./preview.mjs')).preview(stvis, out, { ...o, set, times, transparent: manifest.transparent, id: manifest.id });
+    r = await (await import('./preview.mjs')).preview(stvis, out, { ...o, set, times: times ?? (o.song ? [] : null), transparent: manifest.transparent, src: path.resolve(o._[1]), passes: manifest.passes.map(p => p.id) });
   } catch (e) {
     console.error(`ERROR [${e.code ?? 'E_INTERNAL'}] ${e.message}`);
     if (e.code === 'E_SHADER_COMPILE') for (const d of await wgslDiagnostics(unzipSync(new Uint8Array(fs.readFileSync(stvis))))) console.error(formatDiagnostic(d));
     process.exit(1);
   }
   for (const l of r.lines) console.log(l);
-  console.log(`LOOK AT ${r.sheet}${times ? '' : `: the track, ${r.before ? 'the same moments before your edit, ' : ''}one beat frame by frame, what moved (orange brighter, blue darker)`}; under it the spectrum and the picture's change`);
+  if (r.whole.length) console.log(`WHOLE ${r.whole.join(' ')}`);
+  console.log(`LOOK AT ${r.sheet}${times || o.song ? '' : `: the track, ${r.before ? 'the same moments before your edit, ' : ''}one beat frame by frame, what moved (orange brighter, blue darker)`}; under it the spectrum and the picture's change`);
   if (r.clip) console.log(`clip with sound: ${r.clip}`);
-  else if (o.clip && !times) console.log('no clip: it needs ffmpeg (on the PATH, or npm install ffmpeg-static)');
+  else if (o.clip && !times && !o.song) console.log('no clip: it needs ffmpeg (on the PATH, or npm install ffmpeg-static)');
   process.exit(0); // Dawn keeps the event loop alive
 }
 

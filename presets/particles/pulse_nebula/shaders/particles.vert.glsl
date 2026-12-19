@@ -52,6 +52,8 @@ void main() {
     vec2 dir = len > 1e-5 ? sv / len : vec2(1.0, 0.0);
     len = min(len, 0.22);
     float w = 0.0042 * (D / dh);
+    float wide = max(1.5 / (min(u_resolution.x, u_resolution.y) * w), 1.0);   // at least 1.5 px across, or a streak breaks into dots
+    w *= wide;
     vec2 c = sh - dir * len * 0.5;
     vec2 q = c + dir * a_quad_pos.x * (len * 0.5 + w) + vec2(-dir.y, dir.x) * a_quad_pos.y * w;
 
@@ -62,26 +64,26 @@ void main() {
     // Colour: the ring's hue swings magenta (calm) -> cyan/green (drop); the shell and galaxy sit off it
     int mode = int(stvis_param(1) + 0.5);
     float hk = 0.50 - 0.36 * drop + 0.04 * sin(u_time * 0.21);
-    float spread = 1.0 / (1.0 + len / (w * 5.0));                     // long streaks spread their light
+    float spread = 1.0 / (1.0 + len * wide / (w * 5.0));                   // long streaks spread their light
     float depth_fade = smoothstep(0.5, 1.2, dh) * clamp(1.9 - 0.3 * dh, 0.4, 1.4);   // near = brighter
     vec3 col;
     float I;
     if (layer == 0) {
         col = palette(hk + 0.06 * key, mode);
-        I = 0.170 * a_inst_0.w * (0.35 + 0.43 * u_bass + 1.2 * low);
+        I = 0.34 * a_inst_0.w * (0.35 + 0.43 * u_bass + 1.2 * low);
         col = mix(col, vec3(1.0), 0.25 * low * key);
     } else if (layer == 1) {
         col = palette(hk + 0.30 + 0.25 * key, mode);
-        I = 0.060 * a_inst_0.w * (0.6 + 0.22 * u_energy);
+        I = 0.12 * a_inst_0.w * (0.6 + 0.22 * u_energy);
         I *= 0.3 + 0.7 * smoothstep(0.25, 0.42, length(sh) / S);        // keep the core dark
     } else if (layer == 2) {
         col = palette(hk + 0.62 + 0.35 * key, mode);
-        I = 0.10 * a_inst_0.w * (0.5 + 0.19 * u_energy + 0.6 * low);
+        I = 0.20 * a_inst_0.w * (0.5 + 0.19 * u_energy + 0.6 * low);
     } else {
         float life = clamp(a_inst_0.w / 0.35, 0.0, 1.0);
         float sp = length(vel);
         col = mix(palette(hk + 0.12 + 0.3 * key, mode), vec3(1.0), clamp(sp * 0.15 - 0.1, 0.0, 0.3));
-        I = 0.13 * life * clamp(sp * 0.6, 0.05, 2.0);
+        I = 0.19 * life * clamp(sp * 0.6, 0.05, 2.0);
     }
     if (mode == 0) {
         // Cover: the accent, the ring and sparks light, the shell mid, the galaxy's arms deep
@@ -89,6 +91,8 @@ void main() {
         float f = layer == 0 ? 0.52 + 0.30 * key : (layer == 1 ? 0.34 + 0.20 * key : (layer == 2 ? 0.40 + 0.22 * key : 0.75));
         col = mix(col, stvis_fetch(u_vpass_0, ivec2(2 + int(clamp(f + 0.25 * low * (layer == 0 ? key : 0.0), 0.0, 1.0) * 63.0 + 0.5), 0)).rgb, ac.a);
     }
-    v_color = vec4(col * I * spread * depth_fade, 1.0);
+    // a lower tier draws 65, 35 or 20% of the particles: each brighter, so the picture keeps its light
+    float fewer = u_quality < 0.5 ? 1.0 : (u_quality < 1.5 ? 1.5 : (u_quality < 2.5 ? 2.6 : 4.0));
+    v_color = vec4(col * I * fewer / wide * spread * depth_fade, 1.0);
     v_uv = a_quad_pos;
 }
