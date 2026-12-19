@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync } from '../fflate.mjs';
-import { PackError } from '../packer.mjs';
+import { PackError, validateManifest } from '../packer.mjs';
 import { nodePacker, readTree } from '../node.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -151,6 +151,16 @@ test('a manifest field of the wrong type is a schema error, not a crash', async 
   const m = JSON.parse(fs.readFileSync(path.join(fixture, 'manifest.json'), 'utf8'));
   const e = await errorOf({ 'manifest.json': JSON.stringify({ ...m, passes: [1] }) });
   assert.equal(e.code, 'E_MANIFEST_SCHEMA');
+});
+
+test("'blend' takes the player's Blend settings only, each of its type", async () => {
+  const m = JSON.parse(fs.readFileSync(path.join(fixture, 'manifest.json'), 'utf8'));
+  const files = readTree(fixture);
+  const ok = { album_art: 'elements', above: true, elements_opacity: 1, overlay_opacity: 0 };
+  validateManifest({ ...m, blend: ok }, files);
+  for (const blend of [[], { album_art: 'Elements' }, { above: 1 }, { elements_opacity: 65 }, { opacity: 1 }]) {
+    assert.throws(() => validateManifest({ ...m, blend }, files), { code: 'E_MANIFEST_SCHEMA' }, JSON.stringify(blend));
+  }
 });
 
 test('a WebP asset is refused, naming the asset and what to use', async () => {

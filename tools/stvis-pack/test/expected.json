@@ -1,6 +1,6 @@
 {
  "classic/blurred_cover": {
-  "manifest.json": "4bc62929c8610db8",
+  "manifest.json": "d396b0fb27ff012f",
   "shaders/blur_h.gl430.frag": "1798c6992029cd36",
   "shaders/blur_h.gl430.vert": "9c8eb0b7ef09e07b",
   "shaders/blur_h.gles300.frag": "5039547d5be9fea1",
@@ -61,7 +61,7 @@
   "shaders/small.spirv.vert": "c4ee5fd5d3903f7c",
   "shaders/small.wgsl.frag": "50406df76b15bd28",
   "shaders/small.wgsl.vert": "65128154f04c1c3b",
-  "src/manifest.json": "4bc62929c8610db8",
+  "src/manifest.json": "d396b0fb27ff012f",
   "src/shaders/blur.glsl": "212bcbbe8724c82d",
   "src/shaders/blur_h.frag.glsl": "16e4138dd76061b9",
   "src/shaders/blur_v.frag.glsl": "2d4cf3b54d236d6a",
@@ -884,7 +884,7 @@
   "src/shaders/trail_decay.frag.glsl": "ef6ca70cfcd99e05"
  },
  "particles/soft_snow": {
-  "manifest.json": "c70e901ed80a0743",
+  "manifest.json": "98e5aaaa8c6c89c0",
   "shaders/flake.gl430.frag": "12ffcb39b3553819",
   "shaders/flake.gl430.vert": "60c441e764429594",
   "shaders/flake.gles300.frag": "9d6bcd85fed67151",
@@ -925,7 +925,7 @@
   "shaders/state.spirv.vert": "c4ee5fd5d3903f7c",
   "shaders/state.wgsl.frag": "a80c77f34ddc1340",
   "shaders/state.wgsl.vert": "65128154f04c1c3b",
-  "src/manifest.json": "c70e901ed80a0743",
+  "src/manifest.json": "98e5aaaa8c6c89c0",
   "src/shaders/flake.frag.glsl": "90fd26a990f70946",
   "src/shaders/flake.vert.glsl": "5cb6ddcbedd6287c",
   "src/shaders/ground.frag.glsl": "a19ab6e62109bf62",

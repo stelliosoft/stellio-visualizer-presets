@@ -84,6 +84,22 @@ function parseManifest(raw) {
   }
 }
 
+/** `blend`: the Blend settings the preset brings, each optional. */
+const BLEND_FIELDS = {
+  album_art: [v => ['visualize', 'hide', 'elements'].includes(v), '"visualize", "hide" or "elements"'],
+  above: [v => typeof v === 'boolean', 'true or false'],
+  elements_opacity: [v => typeof v === 'number' && v >= 0 && v <= 1, 'a number from 0 to 1'],
+  overlay_opacity: [v => typeof v === 'number' && v >= 0 && v <= 1, 'a number from 0 to 1'],
+};
+function validateBlend(blend) {
+  const S = 'E_MANIFEST_SCHEMA';
+  if (blend === null || typeof blend !== 'object' || Array.isArray(blend)) fail(S, "'blend' must be an object");
+  for (const [key, v] of Object.entries(blend)) {
+    const field = Object.hasOwn(BLEND_FIELDS, key) ? BLEND_FIELDS[key] : fail(S, `Unknown 'blend' setting '${key}'`);
+    if (!field[0](v)) fail(S, `'blend.${key}' must be ${field[1]}`);
+  }
+}
+
 /** The manifest checks: schema, references, pass graph, assets. */
 export function validateManifest(m, files) {
   const S = 'E_MANIFEST_SCHEMA';
@@ -94,6 +110,7 @@ export function validateManifest(m, files) {
     if (typeof m[req] !== 'string' || !m[req]) fail(S, `Missing required string field '${req}'`);
   }
   if (![undefined, true, false].includes(m.transparent)) fail(S, "'transparent' must be true or false");
+  if (m.blend !== undefined) validateBlend(m.blend);
   if (!Array.isArray(m.inputs)) fail(S, "Missing required array 'inputs'");
   if (m.wasm !== undefined && m.wasm !== null) {
     if (typeof m.wasm !== 'object' || Array.isArray(m.wasm)) fail(S, "'wasm' must be an object");
