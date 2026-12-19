@@ -72,6 +72,24 @@ function fakeCanvas(width, height) {
   return canvas;
 }
 
+// What the preset's frame is timed against: 12 bent texture reads a pixel
+const GAUGE = `
+@group(0) @binding(0) var t: texture_2d<f32>;
+@group(0) @binding(1) var s: sampler;
+@vertex fn v(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(vec2f(f32(i & 1u), f32(i >> 1u)) * 4.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn f(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  var u = p.xy / 2340.0;
+  var c = vec3f(0.0);
+  for (var i = 0; i < 12; i++) {
+    u += 0.1 * vec2f(sin(u.y * 3.1 + c.x), cos(u.x * 2.7 + c.y)) * exp(-dot(u, u));
+    c += textureSampleLevel(t, s, u, 0.0).rgb * 0.1;
+  }
+  return vec4f(c, 1.0);
+}`;
+const GAUGE_MS = 22; // the gauge's frame on a Galaxy S22, 1080 x 2340, fitted to presets measured there: right within 2 or 3 times, no better
+
 /** One engine drawing one preset: load, cover, draw a frame of a scene, read it back as RGBA. */
 export class Engine {
   static async open(stvis, { width, height, engine, tier = 0 }) {
@@ -125,6 +143,44 @@ export class Engine {
     this.pitch = Math.ceil(w * 4 / 256) * 256;
     this.read?.destroy();
     this.read = this.device.createBuffer({ size: this.pitch * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  }
+
+  /** Very roughly how long a frame takes on a phone (ms), or 0 where the GPU here is none. The last frame's moment plays on. */
+  async phoneMs() {
+    const { M, device } = this, [w, h] = [1080, 2340];
+    this.size(w, h);
+    const module = device.createShaderModule({ code: GAUGE }), texture = (x, y) => device.createTexture({
+      size: [x, y], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
+    const pipe = device.createRenderPipeline({ layout: 'auto', vertex: { module }, fragment: { module, targets: [{ format: 'rgba8unorm' }] } });
+    const view = texture(w, h).createView(), bind = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
+      { binding: 0, resource: texture(256, 256).createView() },
+      { binding: 1, resource: device.createSampler({ magFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' }) }] });
+    const gauge = () => {
+      const enc = device.createCommandEncoder(), p = enc.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store' }] });
+      p.setPipeline(pipe);
+      p.setBindGroup(0, bind);
+      p.draw(3);
+      p.end();
+      device.queue.submit([enc.finish()]);
+    };
+    const preset = () => {
+      M.HEAPF32[this.state >> 2] += 1 / FPS;
+      M._stvis_web_set_frame_state(this.state, STATE_FLOATS);
+      this.check(M._stvis_web_render_frame());
+    };
+    const time = async (draw, n) => {
+      let best = Infinity;
+      for (let run = 0; run < 5; run++) {
+        this.beat[0]++;
+        const t0 = performance.now();
+        for (let i = 0; i < n; i++) draw();
+        await device.queue.onSubmittedWorkDone();
+        best = Math.min(best, (performance.now() - t0) / n);
+      }
+      return best;
+    };
+    if (await time(gauge, 1) > 12) return 0;
+    return await time(preset, 30) / await time(gauge, 30) * GAUGE_MS;
   }
 
   /** The preset from its first frame, with its params ([index, value]). */
