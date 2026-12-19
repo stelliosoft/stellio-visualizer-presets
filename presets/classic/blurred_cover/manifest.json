@@ -1,0 +1,137 @@
+{
+  "format": "stvis/1",
+  "id": "blurred_cover",
+  "name": "Blurred Cover",
+  "author": "Stellio",
+  "version": "1.2.0",
+  "inputs": [
+    "spectrum",
+    "energy",
+    "lookahead:0.15s",
+    "cover"
+  ],
+  "optional_inputs": [
+    "beats",
+    "cover"
+  ],
+  "params": {
+    "motion": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "label": "Movement"
+    },
+    "beat": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "label": "Beat"
+    },
+    "blur": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.3,
+      "max": 2.0,
+      "label": "Blur"
+    },
+    "light": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.4,
+      "max": 1.6,
+      "label": "Brightness"
+    }
+  },
+  "targets": {
+    "drive": {
+      "format": "rgba32f",
+      "width": 9,
+      "height": 2,
+      "feedback": true,
+      "filter": "nearest"
+    },
+    "small": {
+      "format": "rgba16f",
+      "width": 48,
+      "height": 48
+    },
+    "blur_h": {
+      "format": "rgba16f",
+      "width": 48,
+      "height": 48
+    },
+    "soft": {
+      "format": "rgba16f",
+      "width": 48,
+      "height": 48,
+      "feedback": true
+    },
+    "scene": {
+      "format": "rgba8",
+      "scale": 0.125
+    }
+  },
+  "passes": [
+    {
+      "id": "drive",
+      "geometry": "fullscreen",
+      "shader": "drive",
+      "target": "drive",
+      "reads": [
+        "drive:prev",
+        "audio",
+        "soft:prev",
+        "cover"
+      ]
+    },
+    {
+      "id": "small",
+      "geometry": "fullscreen",
+      "shader": "small",
+      "target": "small",
+      "reads": [
+        "cover"
+      ]
+    },
+    {
+      "id": "blur_h",
+      "geometry": "fullscreen",
+      "shader": "blur_h",
+      "target": "blur_h",
+      "reads": [
+        "small"
+      ]
+    },
+    {
+      "id": "soft",
+      "geometry": "fullscreen",
+      "shader": "blur_v",
+      "target": "soft",
+      "reads": [
+        "blur_h",
+        "soft:prev"
+      ]
+    },
+    {
+      "id": "scene",
+      "geometry": "fullscreen",
+      "shader": "scene",
+      "target": "scene",
+      "reads": [
+        "soft",
+        "drive"
+      ]
+    },
+    {
+      "id": "composite",
+      "geometry": "fullscreen",
+      "shader": "composite",
+      "target": "screen",
+      "reads": [
+        "scene"
+      ]
+    }
+  ]
+}
