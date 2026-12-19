@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { createPacker, isSourcePath, PackError } from './packer.mjs';
 import SokolShdc from './sokol-shdc/sokol-shdc.mjs';
 
@@ -44,6 +45,36 @@ async function loadClang() {
   return clang;
 }
 
+/* time, dt and budget_instances at their StvisWasmContext offsets (stvis_abi.h) */
+const TIMER = `const { parentPort, workerData } = require('node:worker_threads');
+const time = f => { const t = performance.now(); f(); return performance.now() - t; };
+const module = new WebAssembly.Module(workerData.wasm), best = new Array(1 + workerData.frames).fill(Infinity);
+try {
+  for (let round = 0; round < 4; round++) {
+    const { memory, stvis_get_context_ptr, stvis_init, stvis_update } = new WebAssembly.Instance(module).exports;
+    const ctx = stvis_get_context_ptr();
+    best[0] = Math.min(best[0], time(() => stvis_init(1, ctx)));
+    for (let i = 1; i < best.length; i++) {
+      const host = new DataView(memory.buffer, ctx);
+      host.setFloat32(8, i / 60, true);
+      host.setFloat32(12, 1 / 60, true);
+      host.setUint32(304, workerData.instances, true);
+      best[i] = Math.min(best[i], time(() => stvis_update(ctx)));
+    }
+  }
+  parentPort.postMessage(Math.max(...best));
+} catch { parentPort.postMessage(0); }`; // a trap or a wrong interface: the engine's load names it
+
+/** The slowest call of a ready module in ms, compiled, each call at its best of 4 runs; Infinity when they don't end in 5 s. */
+export function slowestCallMs(wasm, instances) {
+  return new Promise(resolve => {
+    const worker = new Worker(TIMER, { eval: true, execArgv: [], workerData: { wasm, instances, frames: 30 } });
+    const done = ms => { clearTimeout(limit); worker.terminate(); resolve(ms); };
+    const limit = setTimeout(done, 5000, Infinity);
+    worker.once('message', done).once('error', () => done(0));
+  });
+}
+
 export async function nodePacker(deps = {}) {
   const shdcModule = await WebAssembly.compile(fs.readFileSync(path.join(here, 'sokol-shdc', 'sokol-shdc.wasm')));
   const rd = f => fs.readFileSync(path.join(here, f), 'utf8');
@@ -51,6 +82,7 @@ export async function nodePacker(deps = {}) {
     shdcFactory: SokolShdc,
     shdcModule,
     loadClang,
+    slowestCallMs,
     prelude: Object.fromEntries(['common', 'vert', 'frag', 'comp'].map(s => [s, rd(`prelude/stvis_prelude.${s}.glsl`)])),
     abiHeader: rd('include/stvis_abi.h'),
     ...deps,

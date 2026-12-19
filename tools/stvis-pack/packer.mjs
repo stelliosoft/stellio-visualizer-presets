@@ -36,6 +36,9 @@ const dec = new TextDecoder();
 const bytes = v => (typeof v === 'string' ? enc.encode(v) : v);
 const text = v => (typeof v === 'string' ? v : dec.decode(v));
 
+/** A compiled call past this likely breaks the app's 25 ms: a mid-range phone interprets at 17 (plain code) to 90 (SIMD) times its time on a fast Mac. */
+const SLOW_CALL_MS = 1;
+
 /**
  * A module with a `v128` in a function type or a function's locals, or clang's own `simd128` mark. Any SIMD worth its
  * name has one of them; reading every instruction would find the rest.
@@ -581,6 +584,14 @@ export function createPacker(deps) {
       const after = /STVIS_WASM_SIMD_AFTER\s+"([0-9.]+)"/.exec(dec.decode(bytes(deps.abiHeader)))[1];
       warnings.push({ file: manifest.wasm.path ?? 'update.wasm', line: 0, col: 0, severity: 'warning', code: 'W_WASM_SIMD',
         message: `uses SIMD: Stellio ${after} and older refuse this preset` });
+    }
+    if (wasmOut && deps.slowestCallMs) {
+      const ms = await deps.slowestCallMs(wasmOut, manifest.wasm.max_instances ?? 0);
+      if (ms > SLOW_CALL_MS) {
+        warnings.push({ file: manifest.wasm.path ?? 'update.wasm', line: 0, col: 0, severity: 'warning', code: 'W_WASM_SLOW',
+          message: `${ms === Infinity ? 'its calls do not end in 5 s' : `a call takes ${ms.toFixed(1)} ms compiled, here`}; the app interprets it, up to 90 times slower ` +
+            'on a phone, and stops a preset whose call takes over 25 ms: move the heavy maths into a shader' });
+      }
     }
     timings.wasmMs = performance.now() - t0;
 

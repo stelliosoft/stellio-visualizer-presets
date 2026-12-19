@@ -132,6 +132,17 @@ test('a SIMD update.wasm packs with a warning naming the Stellio that refuses it
   assert.deepEqual((await packer.pack(files)).warnings, []);
 });
 
+test('a module whose call is too slow for a phone, or never ends, packs with a warning', async () => {
+  const files = readTree(fixture);
+  const updating = loop => ({ ...files, 'update.c': enc.encode(dec.decode(files['update.c'])
+    .replace(/(void stvis_update\(uint32_t p\) \{)/, `$1 static volatile float s; ${loop}`)) });
+  for (const [loop, says] of [['for (int i = 0; i < 2000000; i++) s += 1.0f;', /^a call takes [\d.]+ ms compiled, here;/], ['for (;;) s += 1.0f;', /^its calls do not end in 5 s;/]]) {
+    const { warnings } = await packer.pack(updating(loop));
+    assert.deepEqual(warnings.map(w => w.code), ['W_WASM_SLOW']);
+    assert.match(warnings[0].message, says);
+  }
+});
+
 test('the C compiler loads only for C source that no ready bundle holds built', async () => {
   let asked = 0;
   const p = await nodePacker({ loadClang: async () => { asked++; throw new Error('no compiler'); } });
