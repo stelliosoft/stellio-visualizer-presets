@@ -3,7 +3,7 @@
   "id": "luminous_particles",
   "name": "Luminous 3D Particles",
   "author": "Stellio",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "inputs": ["spectrum", "energy", "cover"],
   "optional_inputs": ["cover"],
   "params": {
@@ -40,7 +40,7 @@
       "target": "scene",
       "clear": false,
       "blend": "additive",
-      "instances": 4096,
+      "instances": 16384,
       "reads": ["drive"]
     },
     {

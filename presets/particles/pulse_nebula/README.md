@@ -17,5 +17,5 @@ what Cover shows without a cover). It listens to the spectrum only, never the be
 | pass | what |
 |---|---|
 | `drive` | a 66x1 `rgba32f` feedback target: the smoothed levels, the cover's accent eased over 0.35 s and its 64 shades (`accent.glsl`, a link to `presets/shared`) |
-| `simulate` | the particles; a lower quality tier runs fewer |
+| `simulate` | the particles; a lower quality tier runs fewer, each drawn brighter and at least 1.5 px wide, so the picture keeps its light |
 | `trail_decay`, `particles`, `blur_h`, `blur_v`, `composite` | trails, the drawn strands, bloom and the final grade |
