@@ -1,4 +1,5 @@
 #include "shaders/ring_common.glsl"
+#include "shaders/accent.glsl"
 in vec2 v_uv;
 out vec4 frag_color;
 
@@ -18,6 +19,12 @@ float bar_raw(int i) {
 void main() {
     int i = int(gl_FragCoord.x);
     float dt = clamp(u_dt, 0.001, 0.05);
+    if (i > BARS) {
+        vec4 accent = accent_ease(stvis_fetch(u_pass_0, ivec2(BARS + 1, 0)), dt, u_frame < 1.0);
+        if (i > BARS + 1) accent.rgb = accent_shade(accent.rgb, i == BARS + 2 ? 0.10 : 0.75);
+        frag_color = accent;
+        return;
+    }
     vec4 g = stvis_fetch(u_pass_0, ivec2(BARS, 0));
     if (!(g.r >= 0.0 && g.r < 100.0)) g = vec4(0.0);
     if (i >= BARS) {
