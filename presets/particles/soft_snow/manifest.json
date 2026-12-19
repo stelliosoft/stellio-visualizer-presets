@@ -1,0 +1,95 @@
+{
+  "format": "stvis/1",
+  "id": "soft_snow",
+  "name": "Snowfall",
+  "author": "Stellio",
+  "version": "1.2.0",
+  "transparent": true,
+  "inputs": [
+    "spectrum",
+    "lookahead:0.13s"
+  ],
+  "params": {
+    "amount": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0.1,
+      "max": 1.0,
+      "label": "Snow"
+    },
+    "size": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.6,
+      "max": 1.8,
+      "label": "Flake size"
+    },
+    "wind": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "label": "Wind"
+    },
+    "music": {
+      "type": "float",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "label": "Music"
+    }
+  },
+  "targets": {
+    "state": {
+      "format": "rgba32f",
+      "width": 5,
+      "height": 1,
+      "feedback": true,
+      "filter": "nearest"
+    },
+    "snow": {
+      "format": "rgba8",
+      "scale": 0.5
+    }
+  },
+  "passes": [
+    {
+      "id": "state",
+      "geometry": "fullscreen",
+      "shader": "state",
+      "target": "state",
+      "reads": [
+        "state:prev",
+        "audio"
+      ]
+    },
+    {
+      "id": "ground",
+      "geometry": "fullscreen",
+      "shader": "ground",
+      "target": "snow",
+      "reads": []
+    },
+    {
+      "id": "flakes",
+      "geometry": "instanced_quad",
+      "shader": "flake",
+      "instances": 840,
+      "blend": "premultiplied",
+      "target": "snow",
+      "reads": [
+        "state"
+      ],
+      "clear": false
+    },
+    {
+      "id": "main",
+      "geometry": "fullscreen",
+      "shader": "main",
+      "target": "screen",
+      "reads": [
+        "snow"
+      ]
+    }
+  ]
+}
