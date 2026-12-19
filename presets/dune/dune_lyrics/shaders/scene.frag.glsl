@@ -17,6 +17,25 @@ vec4 halo_at(vec2 luv) {
     return stvis_sample_target(u_pass_1, clamp(luv, vec2(0.0), vec2(1.0))) * e.x * e.y;
 }
 
+// How much of the letter at a point of the box is sung: 0 to come, 1 sung, between at the edge passing through the word.
+// A song with only its lines timed has every letter sung.
+float sung_at(vec2 luv) {
+    if (u_lyric_timing < 1.5) return 1.0;
+    vec2 uv = lyric_uv(luv, 0);
+    vec4 first = stvis_lyric_word(0, 0).rect;
+    vec4 second = stvis_lyric_word(0, 1).rect;
+    bool rtl = second.z > 0.0 && second.y == first.y && second.x < first.x;
+    float sung = 1.0;
+    for (int i = 0; i < int(u_lyric_words); i++) {
+        vec4 r = stvis_lyric_word(0, i).rect;
+        if (uv.x < r.x || uv.x > r.x + r.z || uv.y < r.y || uv.y > r.y + r.w) continue;
+        float x = (uv.x - r.x) / r.z;
+        float done = float(i) < u_lyric_word ? 1.0 : float(i) > u_lyric_word ? 0.0 : u_lyric_word_progress;
+        sung = clamp((done * 1.15 - (rtl ? 1.0 - x : x)) / 0.15, 0.0, 1.0);
+    }
+    return sung;
+}
+
 // A round grain inside its cell: 1 at the centre, 0 at the rim.
 float grain_dot(vec2 f, float r) {
     return 1.0 - smoothstep(r * 0.55, r, length(f - 0.5));
@@ -179,7 +198,9 @@ void main() {
         vec3 sand_lo = vec3(0.78, 0.48, 0.26) * tex;
         col = mix(col, sand_hi * 0.95, next_a * 0.9);
         col = mix(col, mix(sand_hi * 1.05, sand_lo, old_warm), old_a);
-        vec3 lit = sand_hi * (1.0 + 0.3 * pulse) + vec3(0.25, 0.08, 0.0) * pulse;   // brighter, warmer with the voice
+        // a word to come lies in the dusk, the sung ones stand in the sun; brighter, warmer with the voice
+        float sun = cur_a > 0.0 ? sung_at(luv) : 1.0;
+        vec3 lit = mix(sand_lo * 0.62, sand_hi * (1.06 + 0.3 * pulse) + vec3(0.25, 0.08, 0.0) * pulse, sun);
         col = mix(col, mix(lit + vec3(1.0, 0.9, 0.7) * glint, sand_lo, cur_warm), cur_a);
         col = mix(col, vec3(1.0, 0.86, 0.6), drift * 0.8);
     }

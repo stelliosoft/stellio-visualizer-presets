@@ -1,4 +1,4 @@
-// The line that just left: on the frame the lyric texture changes, last frame's copy is frozen here.
+// The line that just left: on the frame the line changes, last frame's is frozen here.
 in vec2 v_uv;
 out vec4 frag_color;
 

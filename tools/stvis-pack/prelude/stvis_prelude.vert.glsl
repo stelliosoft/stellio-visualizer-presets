@@ -1,13 +1,15 @@
 // stvis/1 vertex prelude: frame block at binding 0; the pass's target reads as u_vpass_0..3 (exact texels).
 layout(binding=0) uniform stvis_vs_frame {
-    vec4 _stvis_f[25];
+    vec4 _stvis_f[27];
 };
 
 layout(binding=11) uniform texture2D u_vpass_0;
 layout(binding=12) uniform texture2D u_vpass_1;
 layout(binding=13) uniform texture2D u_vpass_2;
 layout(binding=14) uniform texture2D u_vpass_3;
+layout(binding=17) uniform texture2D u_vtext_data;
 layout(binding=11) uniform sampler   u_vpass_smp;
+#define _stvis_text_data sampler2D(u_vtext_data, u_vpass_smp)
 
 // @stvis_common
 

@@ -23,11 +23,24 @@ float vnoise(vec2 p) {
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-// The lyric texture's 512 x 128 box on screen, in pixels: xy = bottom-left corner, zw = size.
+// The lyric box on screen, 512 x 128 units, in pixels: xy = bottom-left corner, zw = size.
 vec4 lyric_box(vec2 res, float width_scale) {
-    // the host leaves 16 of 512 texels empty each side: the text spans 90 % of the screen's width at most
+    // a line's picture has 12 of 512 units empty each side: the text spans 92 % of the screen's width at most
     float bw = min(0.96 * res.x, 1.15 * res.y) * width_scale;
     float bh = bw * 0.25;
     float cy = res.y * (res.y > res.x ? 0.34 : 0.33);
     return vec4(0.5 * res.x - 0.5 * bw, cy - 0.5 * bh, bw, bh);
+}
+
+// The box holds the sung line and, smaller, the next one under it, both centred. Where a point of the box (0..1) lies
+// in u_lyrics_tex, whose width is the box's 512 units: line 0 sung, 1 next; outside that line's text: (-1, -1).
+vec2 lyric_uv(vec2 box_uv, int line) {
+    vec4 s = stvis_lyric_line(0);
+    vec4 n = stvis_lyric_line(1);
+    float gap = n.w > 0.0 ? 8.0 / 128.0 : 0.0;
+    float top = 0.5 + 0.5 * (s.w + gap + 0.77 * n.w);
+    vec4 r = line == 0 ? s : n;
+    float k = line == 0 ? 1.0 : 0.77;
+    vec2 uv = vec2(0.5 + (box_uv.x - 0.5) / k, r.y + r.w - (top - box_uv.y - (line == 0 ? 0.0 : s.w + gap)) / k);
+    return uv.y >= r.y && uv.y <= r.y + r.w ? uv : vec2(-1.0);
 }

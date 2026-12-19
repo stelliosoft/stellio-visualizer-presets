@@ -1,12 +1,12 @@
 // stvis/1 compute prelude: frame block at binding 0; storage buffers 0..3 (stvis_buffer); canonical
-// textures at bindings 4..14 (samplers 0..10). One invocation per thread, 64 per workgroup:
+// textures at bindings 4..16 (samplers 0..10, 12, 13). One invocation per thread, 64 per workgroup:
 // stvis_thread_id runs 0..u_count-1 plus padding up to the next multiple of 64, so check it.
 precision highp float;
 
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
 layout(binding=0) uniform stvis_cs_frame {
-    vec4 _stvis_f[25];
+    vec4 _stvis_f[27];
 };
 
 // Storage buffer at a pass "buffers" slot 0..3: stvis_buffer(0, Particle, particles);
@@ -35,6 +35,11 @@ layout(binding=13) uniform texture2D u_pass_2;
 layout(binding=9) uniform sampler   u_pass_2_smp;
 layout(binding=14) uniform texture2D u_pass_3;
 layout(binding=10) uniform sampler   u_pass_3_smp;
+layout(binding=15) uniform texture2D u_track_text_tex;
+layout(binding=12) uniform sampler   u_track_text_tex_smp;
+layout(binding=16) uniform texture2D u_text_data;
+layout(binding=13) uniform sampler   u_text_data_smp;
+#define _stvis_text_data sampler2D(u_text_data, u_text_data_smp)
 
 // @stvis_common
 
