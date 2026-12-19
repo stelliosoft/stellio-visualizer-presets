@@ -96,7 +96,6 @@ function parseManifest(raw) {
   }
 }
 
-/** The manifest checks: schema, references, pass graph, assets. */
 /** `blend`: the Blend settings the preset brings, each optional. */
 const BLEND_FIELDS = {
   album_art: [v => ['visualize', 'hide', 'elements'].includes(v), '"visualize", "hide" or "elements"'],
@@ -113,6 +112,7 @@ function validateBlend(blend) {
   }
 }
 
+/** The manifest checks: schema, references, pass graph, assets. */
 export function validateManifest(m, files) {
   const S = 'E_MANIFEST_SCHEMA';
   if (m === null || typeof m !== 'object' || Array.isArray(m)) fail(S, 'manifest.json root must be an object');
