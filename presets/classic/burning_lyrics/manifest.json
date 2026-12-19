@@ -1,0 +1,54 @@
+{
+  "format": "stvis/1",
+  "id": "burning_lyrics",
+  "name": "Burning Lyrics",
+  "author": "Stellio",
+  "version": "1.0.0",
+  "inputs": ["spectrum", "energy", "lyrics", "track_text", "cover", "palette"],
+  "optional_inputs": ["lyrics", "cover"],
+  "requires": ["compute"],
+  "assets": [
+    { "slot": 0, "path": "assets/noise.png", "wrap": "repeat", "filter": "linear" },
+    { "slot": 1, "path": "assets/paper.jpg", "wrap": "repeat", "filter": "linear" }
+  ],
+  "params": {
+    "colour": { "type": "choice", "default": 0, "options": ["Another each song", "Always the cover's", "Always fire", "Fire with the cover's tips"], "label": "Flame colour" },
+    "flames": { "type": "float", "default": 1.0, "min": 0.3, "max": 1.8, "label": "Flames" },
+    "sparks": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Sparks" },
+    "next": { "type": "bool", "default": true, "label": "Show the next line" },
+    "way": { "type": "choice", "default": 0, "options": ["Another each song", "Rising", "Gas", "Falling", "Wind", "Whirl"], "label": "How it burns" }
+  },
+  "buffers": { "sparks": { "count": 1576, "stride": 32 } },
+  "targets": {
+    "state":  { "format": "rgba32f", "width": 12, "height": 1, "feedback": true, "filter": "nearest" },
+    "layout": { "format": "rgba32f", "width": 64, "height": 2, "feedback": true, "filter": "nearest" },
+    "covers": { "format": "rgba8", "width": 512, "height": 256, "feedback": true },
+    "ink":    { "format": "rgba16f", "scale": 0.5, "feedback": true },
+    "vel":    { "format": "rgba16f", "scale": 0.125 },
+    "pa":     { "format": "rgba16f", "scale": 0.125 },
+    "pc":     { "format": "rgba16f", "scale": 0.125, "feedback": true },
+    "heat":   { "format": "rgba16f", "scale": 0.34, "feedback": true },
+    "light":  { "format": "rgba16f", "scale": 0.022 },
+    "paper":  { "format": "rgba8", "scale": 0.33 },
+    "flame":  { "format": "rgba8", "scale": 0.36 },
+    "glow":   { "format": "rgba16f", "scale": 0.05 }
+  },
+  "passes": [
+    { "id": "state",  "geometry": "fullscreen", "shader": "state",  "target": "state",  "reads": ["state:prev", "audio", "lyrics"] },
+    { "id": "layout", "geometry": "fullscreen", "shader": "layout", "target": "layout", "reads": ["state", "layout:prev", "lyrics"] },
+    { "id": "covers", "geometry": "fullscreen", "shader": "covers", "target": "covers", "reads": ["covers:prev", "state", "cover"] },
+    { "id": "ink",    "geometry": "instanced_quad", "shader": "ink", "instances": 655, "target": "ink", "blend": "none", "reads": ["state", "layout", "ink:prev", "lyrics", "track_text", "asset:0"] },
+    { "id": "vel",    "geometry": "fullscreen", "shader": "vel",    "target": "vel",    "reads": ["pc:prev", "heat:prev", "state", "asset:0"] },
+    { "id": "pa",     "geometry": "fullscreen", "shader": "press",  "target": "pa",     "reads": ["pc:prev", "vel"] },
+    { "id": "pc",     "geometry": "fullscreen", "shader": "project", "target": "pc",     "reads": ["pa", "vel"] },
+    { "id": "heat",   "geometry": "fullscreen", "shader": "heat",   "target": "heat",   "reads": ["heat:prev", "pc", "ink", "state", "asset:0", "audio"] },
+    { "id": "light",  "geometry": "fullscreen", "shader": "light",  "target": "light",  "reads": ["heat", "covers", "state", "ink"] },
+    { "id": "glow",   "geometry": "fullscreen", "shader": "glow",   "target": "glow",   "reads": ["light"] },
+    { "id": "sparks", "compute": "sparks", "threads": 1576, "buffers": ["sparks"], "reads": ["pc", "ink", "state", "heat"] },
+    { "id": "paper",  "geometry": "fullscreen", "shader": "paper",  "target": "paper",  "reads": ["glow", "heat", "state", "asset:0", "asset:1"] },
+    { "id": "flame",  "geometry": "fullscreen", "shader": "flame",  "target": "flame",  "reads": ["heat", "glow", "state", "asset:0"] },
+    { "id": "sheet",  "geometry": "instanced_quad", "shader": "sheet", "instances": 20, "blend": "none",  "target": "screen", "reads": ["paper", "flame"] },
+    { "id": "words",  "geometry": "instanced_quad", "shader": "words", "instances": 8, "blend": "none", "clear": false, "target": "screen", "reads": ["cover", "covers", "ink", "paper", "flame", "asset:0"] },
+    { "id": "spark",  "geometry": "instanced_quad", "shader": "spark", "instance_buffer": "sparks", "blend": "additive", "clear": false, "target": "screen", "reads": ["state"] }
+  ]
+}
