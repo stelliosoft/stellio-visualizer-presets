@@ -169,18 +169,20 @@ export class Engine {
       this.check(M._stvis_web_render_frame());
     };
     const time = async (draw, n) => {
-      let best = Infinity;
-      for (let run = 0; run < 5; run++) {
-        this.beat[0]++;
-        const t0 = performance.now();
-        for (let i = 0; i < n; i++) draw();
-        await device.queue.onSubmittedWorkDone();
-        best = Math.min(best, (performance.now() - t0) / n);
-      }
-      return best;
+      this.beat[0]++;
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) draw();
+      await device.queue.onSubmittedWorkDone();
+      return (performance.now() - t0) / n;
     };
+    await time(gauge, 1);
     if (await time(gauge, 1) > 12) return 0;
-    return await time(preset, 30) / await time(gauge, 30) * GAUGE_MS;
+    let own = Infinity, its = Infinity;
+    for (let run = 0; run < 8; run++) { // turn about, the best of each: other work on this machine slows both
+      own = Math.min(own, await time(preset, 15));
+      its = Math.min(its, await time(gauge, 15));
+    }
+    return own / its * GAUGE_MS;
   }
 
   /** The preset from its first frame, with its params ([index, value]). */
