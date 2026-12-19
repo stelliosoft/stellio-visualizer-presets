@@ -158,7 +158,7 @@ async function build(o) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stvis_verify_'));
     const preview = path.join(tmp, 'preview.webp');
     await runVerify(out, o, preview);
-    if (fs.existsSync(preview)) fs.writeFileSync(out, zipStage({ ...r.stage, 'preview.webp': new Uint8Array(fs.readFileSync(preview)) }));
+    if (fs.existsSync(preview) && !r.stage['preview.webp']) fs.writeFileSync(out, zipStage({ ...r.stage, 'preview.webp': new Uint8Array(fs.readFileSync(preview)) }));
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   console.log(`Packed ${out} (${fs.statSync(out).size} bytes) in ${Math.round(performance.now() - t0)} ms`);
