@@ -18,7 +18,7 @@ const USAGE = `usage:
   stvis-pack preview <preset_dir | preset.stvis> [-o prefix]
                    packs, plays 10 s of music, a pause and a new track; prints what the picture does and writes
                    <prefix>_sheet.png (stills, what moved, the spectrum); --clip: also <prefix>_clip.mp4 with sound
-                   only some moments: --at 3.2,4.5 | --from 3 --to 4 --frames 12
+                   only some moments: --at 3.2,4.5 (up to 4: each whole too, for a detail) | --from 3 --to 4 --frames 12
                    conditions: --audio <file | part of a Studio track's title> --start SEC
                    --lyrics <words | lines | none | file.lrc> --track title=...,artist=...,album=...,genre=...,
                      number=3,count=12,albumTrack=3,year=2024,length=215
@@ -247,6 +247,7 @@ async function runPreview(o) {
     process.exit(1);
   }
   for (const l of r.lines) console.log(l);
+  if (r.whole.length) console.log(`WHOLE ${r.whole.join(' ')}`);
   console.log(`LOOK AT ${r.sheet}${times ? '' : `: the track, ${r.before ? 'the same moments before your edit, ' : ''}one beat frame by frame, what moved (orange brighter, blue darker)`}; under it the spectrum and the picture's change`);
   if (r.clip) console.log(`clip with sound: ${r.clip}`);
   else if (o.clip && !times) console.log('no clip: it needs ffmpeg (on the PATH, or npm install ffmpeg-static)');
