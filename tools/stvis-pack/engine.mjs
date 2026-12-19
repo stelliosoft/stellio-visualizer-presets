@@ -7,7 +7,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { canvasMaker } from './node.mjs';
 
-const STUDIO = 'https://stellio.ru/visualizer/studio/';
+export const STUDIO = process.env.STVIS_STUDIO ?? 'https://stellio.ru/visualizer/studio/';
 export const FPS = 60, RATE = 48000, AHEAD = 0.15 * RATE, WINDOW = 2048 + 1024 + AHEAD;
 const STATE_FLOATS = 64; // more than StvisFrameState has: a field the engine adds reads 0 until this file sets it
 

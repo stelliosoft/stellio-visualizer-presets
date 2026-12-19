@@ -28,7 +28,7 @@ function fetchedPackage(name, version, why, without) {
 }
 
 /** About 100 MB. */
-export const clangPackage = () => fetchedPackage('@yowasp/clang', '22.0.0-git20695-13', 'update.c needs a C compiler: fetching clang (100 MB)', 'a ready update.wasm needs none');
+const clangPackage = () => fetchedPackage('@yowasp/clang', '22.0.0-git20695-13', 'update.c needs a C compiler: fetching clang (100 MB)', 'a ready update.wasm needs none');
 
 /** A canvas maker, for drawing a song's words as the Studio does. */
 export const canvasMaker = () => createRequire(import.meta.url)(fetchedPackage('@napi-rs/canvas', '1.2.1', 'the preset reads the song\'s words: fetching a canvas to draw them', 'a preset that reads neither "lyrics" nor "track_text" needs none')).createCanvas;

@@ -65,18 +65,6 @@ export function formatDiagnostic(d) {
   return `${d.file || 'preset'}:${d.line}:${d.col}: ${d.severity}: ${d.message}${d.code ? ` [${d.code}]` : ''}`;
 }
 
-async function sha256Hex(data) {
-  const h = await crypto.subtle.digest('SHA-256', bytes(data));
-  return Array.from(new Uint8Array(h), b => b.toString(16).padStart(2, '0')).join('');
-}
-
-/** SHA-256 of the lines `<path> <sha256 of the file>\n` of the preset's sources (`src/` set), sorted by path. */
-export async function sourceHash(files) {
-  let lines = '';
-  for (const p of Object.keys(files).filter(isSourcePath).sort()) lines += `${p} ${await sha256Hex(files[p])}\n`;
-  return sha256Hex(lines);
-}
-
 function parseManifest(raw) {
   if (raw === undefined) fail('E_MANIFEST_SCHEMA', 'Missing manifest.json');
   const src = text(raw);
