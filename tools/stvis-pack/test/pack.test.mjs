@@ -190,17 +190,18 @@ test('#include splices a file from the preset folder; an error in it maps to tha
   assert.equal(`${missing.diagnostics[0].file}:${missing.diagnostics[0].line}`, `${f}:2`);
 });
 
-test('u_cover_rect reads row 24 of a 25-row frame block on GLES, Metal and WGSL', async () => {
+test('the last frame row, the track text and the words\' data sit where the engine binds them', async () => {
   const f = 'shaders/main.frag.glsl';
   const files = readTree(fixture);
-  const src = new TextDecoder().decode(files[f]).replace(/\n}\s*$/, '\n    frag_color.rg += u_cover_rect.xy * 0.001;\n}\n');
+  const src = new TextDecoder().decode(files[f]).replace(/\n}\s*$/, `
+    frag_color.rg += u_year * stvis_sample_image(u_track_text_tex, stvis_lyric_word(0, 1).rect.xy).r;\n}\n`);
   const { stage } = await packer.pack({ ...files, [f]: enc.encode(src) });
   const out = ext => new TextDecoder().decode(stage[`shaders/main.${ext}.frag`]);
-  assert.match(out('gles300'), /stvis_fs_frame\[25\]/);
-  assert.match(out('gles300'), /stvis_fs_frame\[24\]/);
-  assert.match(out('msl'), /_stvis_f\[25\]/);
-  assert.match(out('wgsl'), /array<vec4f, 25u>/);
-  assert.match(out('wgsl'), /x_stvis_f\[24i\]/);
+  assert.match(out('gles300'), /stvis_fs_frame\[27\]/);
+  assert.match(out('gles300'), /stvis_fs_frame\[26\]/);
+  assert.match(out('wgsl'), /array<vec4f, 27u>/);
+  assert.match(out('msl'), /u_track_text_tex \[\[texture\(11\)\]\]/);
+  assert.match(out('msl'), /u_text_data \[\[texture\(12\)\]\]/);
 });
 
 test('a GLSL name WGSL reserves (target, match) packs renamed and compiles in WebGPU', async () => {

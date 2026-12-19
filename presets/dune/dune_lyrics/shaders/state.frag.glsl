@@ -1,11 +1,13 @@
-// Two texels kept across frames. Music reaches the preset as three parts of the spectrum, each over its own slow
+// Three texels kept across frames. Music reaches the preset as three parts of the spectrum, each over its own slow
 // peak (auto-gain), never the beat:
-// texel 0  r  seconds since the lyric texture last changed (a new line, a blank line, lyrics gone)
+// texel 0  r  seconds since the line last changed (a new line, a blank line, lyrics gone)
 //          g  voice: the vocal band (300 Hz - 3 kHz), attack 60 ms, release 0.5 s: the letters glow and breathe
 //          b  bass (20 - 150 Hz), attack 0.1 s, release 0.9 s: the sand drift under the text
 //          a  highs (4 - 14 kHz), attack 30 ms, release 0.3 s: fine dust lifting off the letters, glints
 // texel 1  r  a line is shown: 0..1, in over 0.15 s, out over 0.4 s (the dusk band under the text)
 //          gba the three bands' slow peaks (g voice, b bass, a highs)
+// texel 2  rgb the line shown, to see that it changed: when it starts (-1: none) wrapped twice, small enough for half
+//             floats, and whose track's
 in vec2 v_uv;
 out vec4 frag_color;
 
@@ -26,12 +28,11 @@ void main() {
     if (u_frame < 1.0 || !(p1.r < 10.0 && p1.g < 10.0 && p1.b < 10.0 && p1.a < 10.0)) p1 = vec4(0.0, 0.1, 0.15, 0.05);
     float dt = clamp(u_dt, 0.001, 0.05);
 
-    vec2 change = vec2(0.0);   // x the change, y the text
-    for (int y = 0; y < 2; y++) {
-        for (int x = 0; x < 8; x++) change = max(change, stvis_fetch(u_pass_1, ivec2(x, y)).rg);
-    }
-    float shown = follow(p1.r, step(0.3, change.y), dt, 0.15, 0.4);
-    float age = change.x > 0.2 ? 0.0 : min(p0.r + dt, 99.0);
+    float start = stvis_lyric_word(0, 0).start;
+    vec3 line = vec3(u_has_lyrics > 0.5 ? vec2(mod(start, 7.3), mod(start, 11.1)) : vec2(-1.0), u_track_seed);
+    bool changed = u_frame > 0.0 && any(greaterThan(abs(line - stvis_fetch(u_pass_0, ivec2(2, 0)).rgb), vec3(0.02, 0.02, 0.002)));
+    float shown = follow(p1.r, u_has_lyrics, dt, 0.15, 0.4);
+    float age = changed ? 0.0 : min(p0.r + dt, 99.0);
 
     // log bins: x = log(f / 20 Hz) / log(1000)
     float on = clamp(u_is_playing, 0.0, 1.0);
@@ -46,5 +47,6 @@ void main() {
     float bass = follow(p0.b, goal.y, dt, 0.1, 0.9);
     float highs = follow(p0.a, goal.z, dt, 0.03, 0.3);
 
-    frag_color = gl_FragCoord.x < 1.0 ? vec4(age, voice, bass, highs) : vec4(shown, peak);
+    frag_color = gl_FragCoord.x < 1.0 ? vec4(age, voice, bass, highs)
+        : gl_FragCoord.x < 2.0 ? vec4(shown, peak) : vec4(line, 0.0);
 }
