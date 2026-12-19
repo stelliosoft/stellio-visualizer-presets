@@ -1,3 +1,3 @@
 # Classic
 
-Built-in pack: timeless spectrum visualizers, and the cover blurred and moving.
+Built-in pack: timeless spectrum visualizers, the cover blurred and moving, and the lyrics burning.
