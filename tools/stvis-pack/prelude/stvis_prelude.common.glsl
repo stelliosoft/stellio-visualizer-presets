@@ -49,8 +49,7 @@
 #define u_overlay           (_stvis_f[23].w)
 // The player's cover in this surface: (x, y, w, h) in fractions of the surface, top-left origin as u_viewport_rect;
 // outside 0..1 where the surface is smaller than the cover. (0, 0, 1, 1) where the screen has no cover slot. In v_uv
-// (bottom-left) the cover spans x in [x, x + w], y in [1 - y - h, 1 - y]. An older host leaves it 0 (GL) or stray
-// (Metal): treat w or h outside (0, 8] as (0, 0, 1, 1).
+// (bottom-left) the cover spans x in [x, x + w], y in [1 - y - h, 1 - y].
 #define u_cover_rect        (_stvis_f[24])
 #define u_lyric_next_words  (_stvis_f[25].x)
 #define u_track_number      (_stvis_f[25].y) // 1-based place in the queue; 0 unknown, as for the rest

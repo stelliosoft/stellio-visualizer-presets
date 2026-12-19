@@ -53,7 +53,7 @@ function parseArgs(argv) {
 /** title=...,number=3 as an object; a comma inside a value stays in it. */
 function trackOf(s) {
   const texts = ['title', 'artist', 'album', 'genre'], numbers = ['number', 'count', 'albumTrack', 'year', 'length'], out = {};
-  for (const part of s.split(new RegExp(`,(?=(?:${[...texts, ...numbers].join('|')})=)`))) {
+  for (const part of s.split(new RegExp(`,\\s*(?=(?:${[...texts, ...numbers].join('|')})=)`))) {
     const [, key, value] = /^(\w+)=(.*)$/s.exec(part) ?? [], number = numbers.includes(key);
     if (!(number ? value && +value >= 0 : texts.includes(key))) usage(`--track ${part}: ${texts.join('=, ')}= take a text, ${numbers.join('=, ')}= a number`);
     out[key] = number ? +value : value;

@@ -18,7 +18,7 @@
     "flow": { "integrate": "bass", "speed": 1.8, "base": 0.12 }
   },
   "targets": {
-    "state": { "format": "rgba32f", "width": 3,    "height": 1,   "feedback": true, "filter": "nearest" },
+    "state": { "format": "rgba16f", "width": 3,    "height": 1,   "feedback": true, "filter": "nearest" },
     "hold":  { "format": "rgba8",   "width": 1024, "height": 256, "feedback": true, "filter": "nearest" },
     "cur":   { "format": "rgba8",   "width": 1024, "height": 256, "feedback": true, "filter": "nearest" },
     "prep":  { "format": "rgba8",   "width": 1024, "height": 256, "filter": "linear" },

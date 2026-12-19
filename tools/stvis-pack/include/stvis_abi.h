@@ -182,7 +182,7 @@ typedef struct StvisFrameBlock {
                                    * origin as u_viewport_rect, past 0..1 where the cover runs past the surface;
                                    * (0, 0, 1, 1) where none shows */
     float u_lyric_next_words;     /* 400..403: in the next line */
-    float u_track_number;         /* 404..407: 1-based place in the queue; 0 unknown, as for the four below */
+    float u_track_number;         /* 404..407: 1-based place in the queue; 0 unknown, as for the three below */
     float u_track_count;          /* 408..411: tracks in the queue */
     float u_album_track;          /* 412..415: the number on its album */
     float u_year;                 /* 416..419 */

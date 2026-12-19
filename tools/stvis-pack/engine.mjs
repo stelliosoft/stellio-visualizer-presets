@@ -30,20 +30,20 @@ export function writeWhole(file, data) {
 /** The Studio's live engine, asked for again after an hour; offline, the last one. */
 async function engineDir(dir) {
   if (dir) return dir;
-  const latest = path.join(CACHE, 'engine', 'latest'), age = Date.now() - (fs.statSync(latest, { throwIfNoEntry: false })?.mtimeMs ?? 0);
+  const latest = path.join(CACHE, 'engine2', 'latest'), age = Date.now() - (fs.statSync(latest, { throwIfNoEntry: false })?.mtimeMs ?? 0);
   if (age > 3600e3) {
     try {
       const text = b => b[0] !== 0x3c; // '<': a web page
       const files = { 'stvis_web.js': text, 'stvis_web.wasm': b => b.readUInt32LE(0) === 0x6d736100, 'palette.js': text, 'text.js': text };
       const got = await Promise.all(Object.entries(files).map(async ([f, good]) => [f, await download(STUDIO + f, good)]));
       const id = crypto.createHash('sha256').update(Buffer.concat(got.map(([, b]) => b))).digest('hex').slice(0, 12);
-      for (const [f, b] of got) writeWhole(path.join(CACHE, 'engine', id, f), b);
+      for (const [f, b] of got) writeWhole(path.join(CACHE, 'engine2', id, f), b);
       writeWhole(latest, id);
     } catch (e) {
       if (!fs.existsSync(latest)) throw new Error(`the Studio's engine did not download: ${e.message}`);
     }
   }
-  return path.join(CACHE, 'engine', fs.readFileSync(latest, 'utf8'));
+  return path.join(CACHE, 'engine2', fs.readFileSync(latest, 'utf8'));
 }
 
 /** Ends the process with a word when no frame comes for 20 s: an endless loop in update.c blocks everything else. */

@@ -6,7 +6,8 @@
 //          a  highs (4 - 14 kHz), attack 30 ms, release 0.3 s: fine dust lifting off the letters, glints
 // texel 1  r  a line is shown: 0..1, in over 0.15 s, out over 0.4 s (the dusk band under the text)
 //          gba the three bands' slow peaks (g voice, b bass, a highs)
-// texel 2  rg the line shown: when it starts (-1: none) and whose track's, to see that it changed
+// texel 2  rgb the line shown, to see that it changed: when it starts (-1: none) wrapped twice, small enough for half
+//             floats, and whose track's
 in vec2 v_uv;
 out vec4 frag_color;
 
@@ -27,8 +28,9 @@ void main() {
     if (u_frame < 1.0 || !(p1.r < 10.0 && p1.g < 10.0 && p1.b < 10.0 && p1.a < 10.0)) p1 = vec4(0.0, 0.1, 0.15, 0.05);
     float dt = clamp(u_dt, 0.001, 0.05);
 
-    vec2 line = vec2(u_has_lyrics > 0.5 ? stvis_lyric_word(0, 0).start : -1.0, u_track_seed);
-    bool changed = u_frame > 0.0 && line != stvis_fetch(u_pass_0, ivec2(2, 0)).rg;
+    float start = stvis_lyric_word(0, 0).start;
+    vec3 line = vec3(u_has_lyrics > 0.5 ? vec2(mod(start, 7.3), mod(start, 11.1)) : vec2(-1.0), u_track_seed);
+    bool changed = u_frame > 0.0 && any(greaterThan(abs(line - stvis_fetch(u_pass_0, ivec2(2, 0)).rgb), vec3(0.02, 0.02, 0.002)));
     float shown = follow(p1.r, u_has_lyrics, dt, 0.15, 0.4);
     float age = changed ? 0.0 : min(p0.r + dt, 99.0);
 
@@ -46,5 +48,5 @@ void main() {
     float highs = follow(p0.a, goal.z, dt, 0.03, 0.3);
 
     frag_color = gl_FragCoord.x < 1.0 ? vec4(age, voice, bass, highs)
-        : gl_FragCoord.x < 2.0 ? vec4(shown, peak) : vec4(line, 0.0, 0.0);
+        : gl_FragCoord.x < 2.0 ? vec4(shown, peak) : vec4(line, 0.0);
 }

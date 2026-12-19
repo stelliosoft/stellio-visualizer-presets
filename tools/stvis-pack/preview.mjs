@@ -116,8 +116,8 @@ async function readTrack(name, start) {
 
 // ---- the track -----------------------------------------------------------------------------------------------------
 
-const SONG = { title: 'Paper Lanterns', artist: 'The Quiet Engines', album: 'Night Tram', genre: 'Electronic', number: 3, count: 12, albumTrack: 3, year: 2024, length: 215 };
-const NEXT_SONG = { ...SONG, title: 'Slow Golden Street', genre: 'Ambient', number: 4, albumTrack: 4, length: 180 };
+const SONG = { title: 'Paper Lanterns', artist: 'The Quiet Engines', album: 'Night Tram', genre: 'Electronic', number: 3, count: 12, albumTrack: 0, year: 2024, length: 215 };
+const NEXT_SONG = { ...SONG, title: 'Slow Golden Street', genre: 'Ambient', number: 4, length: 180 };
 
 /** --lyrics: the made-up song timed by words or by lines, none, or an .lrc file. */
 function readSong(name, Text) {
