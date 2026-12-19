@@ -239,6 +239,7 @@ async function runPreview(o) {
   const times = o.at ? o.at.split(',').map(Number)
     : o.from !== undefined ? Array.from({ length: o.frames }, (_, i) => +o.from + i * (o.to - o.from) / Math.max(1, o.frames - 1)) : null;
   if (times?.some(t => !(t >= 0 && (o.song || t < 13)))) usage('--at, --from, --to: seconds from 0 to 13, or of the whole song with --song');
+  if (o.song && (o.start || o.clip)) usage('--song plays the whole song and writes stills: no --start, no --clip');
   let r;
   try {
     r = await (await import('./preview.mjs')).preview(stvis, out, { ...o, set, times: times ?? (o.song ? [] : null), transparent: manifest.transparent, id: manifest.id });

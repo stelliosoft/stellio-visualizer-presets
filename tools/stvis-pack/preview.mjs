@@ -288,9 +288,10 @@ export async function preview(stvis, out, o) {
     : o.audio ? await readTrack(o.audio, o.song ? 0 : o.start ?? 0, o.song ? 0 : END + 1) : referenceTrack((END + 1) * RATE);
   const length = track.length / RATE;
   if (o.song) {
-    if (!o.times.length) o.times = [0.02, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 0.99].map(k => Math.round(k * length));
+    if (!o.times.length) o.times = [0.02, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 0.99].map(k => Math.floor(k * length));
     if (o.times.some(t => t >= length)) throw new Error(`--at: this song ends at ${Math.floor(length)} s`);
   }
+  const rows = Array.from({ length: o.song ? at(Math.max(...o.times)) + 1 : at(END) }, (_, f) => spectrum(track, Math.round((f / FPS) * RATE) + 1024)); // before the engine: its watchdog counts frames
   const cover = readCover(o.cover ?? 'color'), e = await Engine.open(stvis, o), lines = [], whole = [];
   const [x0, y0, side] = coverAt(o.width, o.height), light = over && o.over === 'light';
   const track1 = { ...SONG, ...o.track, ...(o.song && { length }) }, song = readSong(o.lyrics ?? 'words', e.Text, o.song ? length : 60);
@@ -345,8 +346,7 @@ export async function preview(stvis, out, o) {
   }
 
   // The track, then a pause, play and a new track with another cover
-  const rows = Array.from({ length: o.song ? at(Math.max(...o.times)) + 1 : at(END) }, (_, f) => spectrum(track, Math.round((f / FPS) * RATE) + 1024));
-  const found = beats(rows), strongest = found.filter(f => f > 60).sort((a, b) => rise(b) - rise(a))[0] ?? at(6);
+  const found = o.times ? [] : beats(rows), strongest = found.filter(f => f > 60).sort((a, b) => rise(b) - rise(a))[0] ?? at(6);
   function rise(f) { return rows[f + 4].subarray(6, 20).reduce((s, v) => s + v, 0) - rows[f - 2].subarray(6, 20).reduce((s, v) => s + v, 0); }
   const tops = o.times ?? [...(o.audio ? [1, 3, 5, 7, 9] : [1, 3.2, 5.2, 6.8, 9.6]), PAUSE + 0.8, NEXT + 0.15, NEXT + 0.9];
   const names = o.times ? [] : [...(o.audio ? ['', '', '', '', ''] : ['calm', 'groove', 'build', 'drop', 'settle']), 'paused', 'new track', ''];
@@ -441,7 +441,7 @@ export async function preview(stvis, out, o) {
 
 /** The spectrum (low at the bottom) and under it how much the picture changes at each frame, over the same seconds. */
 function strip(sheet, y, rows, change, marks) {
-  const W = sheet.w, n = rows.length, max = Math.max(1, ...change.slice(1).sort((a, b) => b - a).slice(3));
+  const W = sheet.w, n = rows.length, max = Math.max(1, change.slice(1).sort((a, b) => b - a)[3] ?? 0);
   const x = t => Math.floor(t * FPS / n * W);
   for (let i = 0; i < W; i++) {
     const r = rows[Math.floor(i * n / W)];
