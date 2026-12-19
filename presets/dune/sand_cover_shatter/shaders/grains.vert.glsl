@@ -1,7 +1,7 @@
 #include "shaders/common.glsl"
 layout(location=0) in vec2 a_quad_pos;
 layout(location=1) in vec4 a_inst_0;   // pos.xy (cu), vel.xy (cu/s)
-layout(location=2) in vec4 a_inst_1;   // sand cover: .x its ripple light
+layout(location=2) in vec4 a_inst_1;   // sand cover: .x how far its band lights it
 layout(location=3) in vec4 a_inst_2;   // colour, tag, state, seed
 
 out vec3 v_local;    // x along the streak (px from centre), y across (px), z = half streak length (px)
@@ -27,8 +27,6 @@ void main() {
     float cell = box.z / GF;
     float thin = sqrt(NF / max(u_count, 1.0));
     float r = max(cell * 0.62 * thin * (0.8 + 0.5 * seed * seed), 0.9);
-    // the sand cover's grains swell a little on the bass's punch
-    if (cover) r *= 1.0 + 0.4 * stvis_fetch(u_vpass_0, ivec2(5, 0)).z;
 
     // tumbling grains catch the light: a facet flash, more and brighter with the highs
     // in the sand cover each grain keeps its own tone, so the cover reads as sand
@@ -40,7 +38,7 @@ void main() {
     float flash = step(1.0 - (0.002 + 0.02 * d0.z) * glints, hs) * lively * playing;
     // each grain its own tone: quartz bright, iron-stained dark
     float tone = mix(1.0, 0.88 + 0.24 * fract(seed * 7.13), lively);
-    float light = tone * (1.0 + lively * 0.12 * spin) + flash * 0.7 + (cover ? 0.45 * a_inst_1.x : 0.0);
+    float light = tone * (1.0 + lively * 0.12 * spin) + flash * 0.7 + (cover ? 0.25 * a_inst_1.x : 0.0);
 
     vec2 sv = vpx / 200.0;
     float len = length(sv);

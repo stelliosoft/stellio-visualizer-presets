@@ -64,7 +64,7 @@ npx stvis-pack build my_preset -o my.stvis    # packs only
 - **Source inside:** every `.stvis` carries its preset folder under `src/` (manifest, shaders, `update.c`, assets), so anyone can remix it: `unzip x.stvis 'src/*'`. The players never read it.
 - **Errors** point at your own files, included ones too: `shaders/main.frag.glsl:12:0: error: 'foo' : undeclared identifier [E_SHADER_COMPILE]`. Pasted Shadertoy code gets `hint` lines (`iTime is u_time`).
 - **`--watch`** rebuilds on each save and writes `<preset>/.stvis/status.json` (`generation`, `state`, `diagnostics`). Format: [API reference](https://stellio.ru/visualizer) §8.
-- **`--verify`** (with a local `stvis_headless`): every WGSL stage compiled by WebGPU, then 600 headless frames, `preview.webp`, `--sheet` / `--mp4`.
+- **`--verify`** (with a local `stvis_headless`): every WGSL stage compiled by WebGPU, then 600 headless frames, `preview.webp` (your own in the folder stays), `--sheet` / `--mp4`.
 
 The Browser Studio runs this same packer in the page and writes byte-identical files: **Open folder** (Chrome or Edge) rebuilds and renders on each save and adds the first frames' fps, GPU time and `frame.png` to the status; **Remix** opens any preset's `src/`; **New** starts from a template.
 

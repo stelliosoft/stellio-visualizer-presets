@@ -15,20 +15,21 @@ void main() {
     vec2 px = v_uv * res;
     vec4 box = coverBox(res);
     vec4 d0 = stvis_fetch(u_pass_0, ivec2(0, 0));
-    vec4 d1 = stvis_fetch(u_pass_0, ivec2(1, 0));
     vec4 big = stvis_fetch(u_pass_0, ivec2(2, 0));
     vec4 gat = stvis_fetch(u_pass_0, ivec2(3, 0));
     float playing = stvis_fetch(u_pass_0, ivec2(4, 0)).w;
-    float breathe = d1.w;
 
-    // ground: deep dusk over warm sand, tinted by the cover; a glow under the cover breathes with the bass
+    // ground: deep dusk over warm sand, tinted by the cover; a glow round the cover, brighter beside a loud band
     vec3 sandTone = mix(vec3(0.34, 0.24, 0.16), u_palette_accent.rgb, 0.25);
     vec3 sky = mix(vec3(0.035, 0.03, 0.04), u_palette_bg.rgb * 0.35, 0.5);
     float yy = v_uv.y;
     vec3 col = mix(sandTone * 0.42, sky, smoothstep(0.0, 0.85, yy));
     vec2 bc = box.xy + 0.5 * box.zw;
-    float rr = length((px - bc) / max(box.z, box.w));
-    col += sandTone * (0.10 + 0.22 * breathe) * exp(-rr * rr * 2.2);
+    vec2 gd = (px - bc) / max(box.z, box.w);
+    float rr = length(gd);
+    float gb = atan(abs(gd.x), -gd.y) / PI;
+    float near = stvis_sample_target(u_pass_1, vec2((gb * float(BANDS - 1) + 0.5) / float(BANDS), 0.9)).x;
+    col += sandTone * (0.10 + 0.22 * near) * exp(-rr * rr * 2.2);
     // a fine grain in the ground, a few motes glinting with the highs while playing
     float n = hash12(floor(px / max(u_dpi, 1.0)));
     col *= 0.94 + 0.12 * n;

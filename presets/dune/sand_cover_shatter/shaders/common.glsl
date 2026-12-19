@@ -1,7 +1,7 @@
 // Sand Cover Shatter: what every pass shares.
 //
 // Paused, the cover is whole. Play shatters it into sand once; while the music plays the sand holds the cover's
-// shape and pulses with it; a pause gathers the sand back into the cover.
+// shape and its grains move with the spectrum, each with its own band; a pause gathers the sand back into the cover.
 //
 // The cover is a G x G grid of cells, one sand grain each (G * G = 262,144: 2 x 2 grains per texel of the host's
 // 256 px cover). While a cell's grain is home the composite draws the cover itself there, centre-cropped into
@@ -11,7 +11,7 @@
 // Units: "cover units" (cu), 1 = the cover's width in px, origin at the cover's bottom-left, y up. A box of aspect
 // A = w / h spans x 0..1, y 0..1 / A.
 //
-// drive (6 x 1, rgba32f), from the play state and the spectrum: drive.frag.glsl.
+// drive (48 x 2, rgba32f), from the play state and the spectrum: drive.frag.glsl. field (48 x 32): field.frag.glsl.
 
 const uint G = 512u;
 const uint N = 262144u;
@@ -19,6 +19,9 @@ const float GF = 512.0;
 const float NF = 262144.0;
 const float D_RETURN = 1.15;    // seconds a grain of a big shatter takes to fly home
 const float PI = 3.14159265;
+const int BANDS = 48;             // 35 Hz .. 11 kHz, low to high
+const float FIELD_R = 0.75;       // the field's last row, cu from the cover's centre
+const float WAVE_ROWS_S = 44.0;   // of its 32 rows: about 1 cu a second
 
 uint pcg(uint v) {
     uint s = v * 747796405u + 2891336453u;
@@ -73,12 +76,12 @@ float gatherLand(uvec2 cell) {
     float h = h01(cell.y * G + cell.x, 19u);
     return 0.45 + 0.35 * h + 0.5 * min(length(c - 0.5) * 1.41, 1.0);
 }
-const float FORM_IN = 0.6;      // seconds the pulse takes to grow on a grain that has just landed in a shatter
+const float FORM_IN = 0.6;      // seconds the motion takes to grow on a grain that has just landed in a shatter
 const float FORM_WAIT = 0.4;    // opened while playing: seconds the cover stays whole before the sand forms
 
 // Where a cell's grain is: .kind 0 home (the composite draws the cover there), 1 the play shatter (.t seconds since
-// play, .tl its timeline: released at .x, starts home at .y, lands at .z), 4 the sand cover pulsing while playing
-// (.t its pulse weight 0..1), 5 gathering home after a pause (.t seconds since the pause, lands at .tl.z).
+// play, .tl its timeline: released at .x, starts home at .y, lands at .z), 4 the sand cover moving with the spectrum while playing
+// (.t its motion weight 0..1), 5 gathering home after a pause (.t seconds since the pause, lands at .tl.z).
 // big, gat: drive texels 2 and 3; formed: texel 5's .w (drive.frag.glsl).
 struct Flight { float kind; float t; vec3 tl; float strength; vec2 epi; };
 Flight flightOf(uvec2 cell, vec4 big, vec4 gat, float formed) {

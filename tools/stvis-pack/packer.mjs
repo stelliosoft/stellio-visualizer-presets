@@ -591,6 +591,8 @@ export function createPacker(deps) {
     for (const p of Object.keys(files).filter(isSourcePath)) {
       if (!assets.has(p)) stage[`src/${p}`] = bytes(files[p]);
     }
+    // the author's own thumbnail; without one, --verify draws it (a preset of words: over the test lyrics' grey blocks)
+    if (files['preview.webp']) stage['preview.webp'] = bytes(files['preview.webp']);
     Object.assign(stage, extra);
 
     t0 = performance.now();
