@@ -25,5 +25,5 @@ void main() {
     if (all(greaterThan(b, vec2(0.0))) && all(lessThan(b, vec2(1.0))) && big.x > 6.0) a *= 0.55;
     // paused: no dust in the air
     a *= stvis_fetch(u_vpass_0, ivec2(4, 0)).w;
-    v_color = vec4(vec3(1.0, 0.86, 0.64) * a, 0.0);
+    v_color = vec4(mix(vec3(1.0, 0.86, 0.64), (u_palette_accent.rgb * min(2.1, 0.88 / max(max(max(u_palette_accent.r, u_palette_accent.g), u_palette_accent.b), 1e-3)) + 0.12), 0.7) * a, 0.0);
 }
