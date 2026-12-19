@@ -516,7 +516,7 @@ function findings(lines, { alone, cov, calm, frames, change, rows, found, cover,
   if (!cost) lines.push(`cost: not measured (${engine.tier ? 'only without --tier' : 'this GPU has no clock to read, or is a program'})`);
   else {
     const all = cost.passes.reduce((a, b) => a + b, 0), by = cost.passes.map((v, i) => [engine.passes[i], Math.round(v / all * 100)]).filter(p => p[1] >= 5).sort((a, b) => b[1] - a[1]);
-    lines.push(`${cost.ms > HEAVY ? 'TOO HEAVY FOR A PHONE, the app will draw it smaller and blurrier' : 'cost'}: about ${Math.round(cost.ms)} ms of GPU a frame on a mid phone at full size (right within 2 times; it has 16, at 60 fps 8): ${by.map(p => `${p[0]} ${p[1]}%`).join(', ')}`);
+    lines.push(`${cost.ms > HEAVY ? 'TOO HEAVY FOR A PHONE, the app will draw it smaller and blurrier' : 'cost'}: about ${Math.round(cost.ms)} ms of GPU a frame on a mid phone at full size (right within 2 times, so a change of a few ms may be none; it has 16, at 60 fps 8): ${by.map(p => `${p[0]} ${p[1]}%`).join(', ')}`);
   }
   lines.push(`${(engine.M.HEAPF64[(stats >> 3) + 2] / 1048576).toFixed(1)} MB of 64 MB GPU memory at ${engine.w} x ${engine.h} (drawn here by ${engine.gpuName})`);
 }
