@@ -89,7 +89,7 @@ const GAUGE = `
   }
   return vec4f(c, 1.0);
 }`;
-const GAUGE_MS = 22; // the gauge's frame on a mid phone (Adreno 618), 1080 x 2340, fitted to presets measured there: right within 2 or 3 times, no better
+const GAUGE_MS = 22; // the gauge's frame on a mid phone (Adreno 618), 1080 x 2340, fitted to presets measured there: right within 2 times
 
 /** One engine drawing one preset: load, cover, draw a frame of a scene, read it back as RGBA. */
 export class Engine {
@@ -98,12 +98,13 @@ export class Engine {
     let webgpu;
     try { webgpu = await import('webgpu'); } catch (e) { throw new Error(`the \`webgpu\` package does not load (npm install webgpu): ${e.message}`); }
     Object.assign(globalThis, webgpu.globals);
-    const gpu = globalThis.__dawn = webgpu.create([]); // Dawn crashes once it is collected
+    const gpu = globalThis.__dawn = webgpu.create(['disable-dawn-features=timestamp_quantization']); // Dawn crashes once it is collected
     const adapter = await gpu.requestAdapter();
     if (!adapter) throw new Error('no GPU for WebGPU (Linux without one: install a software Vulkan, e.g. mesa-vulkan-drivers)');
     const e = new Engine();
     e.gpuName = adapter.info?.description || adapter.info?.device || adapter.info?.vendor || 'GPU';
-    e.device = await adapter.requestDevice();
+    e.clocked = adapter.features.has('timestamp-query');
+    e.device = await adapter.requestDevice({ requiredFeatures: e.clocked ? ['timestamp-query'] : [] });
     e.gpuErrors = new Set();
     e.device.addEventListener('uncapturederror', ev => { ev.preventDefault(); e.gpuErrors.add(ev.error.message); });
     e.beat = watchdog();
@@ -147,12 +148,16 @@ export class Engine {
     this.read = this.device.createBuffer({ size: this.pitch * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   }
 
-  /** Very roughly how long a frame takes on a phone (ms), or 0 where the GPU here is none. The last frame's moment plays on. */
-  async phoneMs() {
-    const { M, device } = this, [w, h] = [1080, 2340];
+  /**
+   * What a frame costs: { ms: very roughly on a phone, passes: each pass's share, in the manifest's order }, from the
+   * GPU's own clock, so other work here hardly shows. Null where the GPU has no clock or is none. The last moment plays on.
+   */
+  async cost() {
+    const { M, device } = this, [w, h] = [1080, 2340], MAX = 40, rounds = [];
+    if (!this.clocked) return null;
     this.size(w, h);
-    const module = device.createShaderModule({ code: GAUGE }), texture = (x, y) => device.createTexture({
-      size: [x, y], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
+    const texture = (tw, th) => device.createTexture({ size: [tw, th], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+    const module = device.createShaderModule({ code: GAUGE });
     const pipe = device.createRenderPipeline({ layout: 'auto', vertex: { module }, fragment: { module, targets: [{ format: 'rgba8unorm' }] } });
     const view = texture(w, h).createView(), bind = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
       { binding: 0, resource: texture(256, 256).createView() },
@@ -170,21 +175,42 @@ export class Engine {
       M._stvis_web_set_frame_state(this.state, STATE_FLOATS);
       this.check(M._stvis_web_render_frame());
     };
-    const time = async (draw, n) => {
+    const set = device.createQuerySet({ type: 'timestamp', count: MAX * 2 });
+    const out = device.createBuffer({ size: MAX * 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+    const read = device.createBuffer({ size: MAX * 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const make = device.createCommandEncoder.bind(device);
+    const time = async draw => { // ms of each pass: from the end of the one before, as a GPU starts the next one early
+      let n = 0;
+      device.createCommandEncoder = desc => {
+        const enc = make(desc);
+        for (const k of ['beginRenderPass', 'beginComputePass']) {
+          const begin = enc[k].bind(enc);
+          enc[k] = (pass = {}) => {
+            if (n === MAX) return begin(pass);
+            n++;
+            return begin({ ...pass, timestampWrites: { querySet: set, beginningOfPassWriteIndex: n * 2 - 2, endOfPassWriteIndex: n * 2 - 1 } });
+          };
+        }
+        return enc;
+      };
       this.beat[0]++;
-      const t0 = performance.now();
-      for (let i = 0; i < n; i++) draw();
-      await device.queue.onSubmittedWorkDone();
-      return (performance.now() - t0) / n;
+      draw();
+      delete device.createCommandEncoder;
+      if (!n) return [];
+      const enc = make();
+      enc.resolveQuerySet(set, 0, n * 2, out, 0);
+      enc.copyBufferToBuffer(out, 0, read, 0, n * 16);
+      device.queue.submit([enc.finish()]);
+      await read.mapAsync(GPUMapMode.READ, 0, n * 16);
+      const t = Array.from(new BigUint64Array(read.getMappedRange(0, n * 16).slice(0)), Number);
+      read.unmap();
+      return Array.from({ length: n }, (_, i) => Math.max(0, t[i * 2 + 1] - Math.max(t[i * 2], i ? t[i * 2 - 1] : 0)) / 1e6);
     };
-    await time(gauge, 1);
-    if (await time(gauge, 1) > 12) return 0;
-    let own = Infinity, its = Infinity;
-    for (let run = 0; run < 8; run++) { // turn about, the best of each: other work on this machine slows both
-      own = Math.min(own, await time(preset, 15));
-      its = Math.min(its, await time(gauge, 15));
-    }
-    return own / its * GAUGE_MS;
+    for (let i = 0; i < 4; i++) preset(); // after a new size the engine may leave a frame out
+    for (let i = 0; i < 24; i++) rounds.push([(await time(gauge))[0], await time(preset)]);
+    const least = list => [...list].sort((a, b) => a - b)[list.length >> 2], its = least(rounds.map(r => r[0]));
+    const passes = rounds.at(-1)[1].map((_, i) => least(rounds.filter(r => i in r[1]).map(r => r[1][i])));
+    return its > 12 || !its ? null : { ms: passes.reduce((a, b) => a + b, 0) / its * GAUGE_MS, passes, its };
   }
 
   /** The preset from its first frame, with its params ([index, value]). */

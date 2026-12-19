@@ -420,7 +420,7 @@ export function createPacker(deps) {
       const wgsl = /^error:\s*/.test(d.message);
       d.message = d.message.replace(/^error:\s*/, '');
       const why = wgsl ? 'in the WGSL (WebGPU) translation, which is stricter than GLSL'
-        : /don't match inputs of fs/.test(d.message) ? "a fragment shader's `in` list must match its vertex shader's `out` list (the default vertex shader writes `out vec2 v_uv`: declare `in vec2 v_uv;`)"
+        : /don't match inputs of fs/.test(d.message) ? "a fragment shader's `in` list must be its vertex shader's `out` list, in the same order (the default vertex shader writes `out vec2 v_uv`: declare `in vec2 v_uv;`)"
           : 'in the stvis prelude: a name of yours clashes with a prelude name such as u_time or frag_color?';
       diags.push({ file: fallbackFile, line: 0, col: 0, ...d, message: `${d.message} (${why})` });
     }

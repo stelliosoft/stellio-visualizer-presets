@@ -9,8 +9,8 @@ import crypto from 'node:crypto';
 import { CACHE, Engine, FPS, RATE, download, writeWhole } from './engine.mjs';
 import { Sheet, moved, movedGain, thumb } from './sheet.mjs';
 
-const MUSIC = 10, PAUSE = 10, PLAY = 11, NEXT = 12, END = 13; // seconds: the music, then a pause, play, a new track
-const HEAVY = 40; // ms a frame on a mid phone, as far as engine.mjs can tell
+const MUSIC = 10, PAUSE = 10, PLAY = 11, NEXT = 12, BACK = 22, END = 13; // seconds: the music, then a pause, play, a new track; past END (--at) the first one again
+const HEAVY = 32; // ms a frame on a mid phone: twice what it has, as the estimate is right within 2 times
 const at = t => Math.round(t * FPS);
 
 // ---- sound ---------------------------------------------------------------------------------------------------------
@@ -284,21 +284,23 @@ function textContrast(s, from, to) {
  */
 export async function preview(stvis, out, o) {
   const over = o.transparent && o.over !== 'none';
+  const till = Math.max(END, ...(o.times ?? []));
   const built = o.song && !o.audio && referenceTrack(MUSIC * RATE); // the built-in 10 s, round and round
   const track = built ? Float32Array.from({ length: (o.track?.length || SONG.length) * RATE }, (_, i) => built[i % built.length])
-    : o.audio ? await readTrack(o.audio, o.song ? 0 : o.start ?? 0, o.song ? 0 : END + 1) : referenceTrack((END + 1) * RATE);
+    : o.audio ? await readTrack(o.audio, o.song ? 0 : o.start ?? 0, o.song ? 0 : till + 1) : referenceTrack((till + 1) * RATE);
   const length = track.length / RATE;
   if (o.song) {
     if (!o.times.length) o.times = [0.02, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 0.99].map(k => Math.floor(k * length));
     if (o.times.some(t => t >= length)) throw new Error(`--at: this song ends at ${Math.floor(length)} s`);
   }
-  const rows = Array.from({ length: o.song ? at(Math.max(...o.times)) + 1 : at(END) }, (_, f) => spectrum(track, Math.round((f / FPS) * RATE) + 1024)); // before the engine: its watchdog counts frames
+  const rows = Array.from({ length: o.song ? at(Math.max(...o.times)) + 1 : at(till) + 1 }, (_, f) => spectrum(track, Math.round((f / FPS) * RATE) + 1024)); // before the engine: its watchdog counts frames
   const cover = readCover(o.cover ?? 'color'), e = await Engine.open(stvis, o), lines = [], whole = [];
+  e.passes = o.passes;
   const [x0, y0, side] = coverAt(o.width, o.height), light = over && o.over === 'light';
   const track1 = { ...SONG, ...o.track, ...(o.song && { length }) }, song = readSong(o.lyrics ?? 'words', e.Text, o.song ? length : 60);
-  const pos = t => (o.song || t < PAUSE ? t : t < PLAY ? PAUSE : t < NEXT ? t - 1 : t - NEXT);
+  const pos = t => (o.song || t < PAUSE ? t : t < PLAY ? PAUSE : t < NEXT ? t - 1 : t - (t < BACK ? NEXT : BACK));
   const scene = t => ({ t, pos: pos(t), reduceMotion: o.reduceMotion, overlay: over, coverRect: over ? [x0 / o.width, y0 / o.height, side / o.width, side / o.height] : undefined, playing: o.song || t < PAUSE || t >= PLAY,
-    events: o.song ? [t + 10, t, 999, 999] : [t < PAUSE ? t + 10 : t < PLAY ? t - PAUSE : t - PLAY, t < NEXT ? t : t - NEXT, 999, 999] });
+    events: o.song ? [t + 10, t, 999, 999] : [t < PAUSE ? t + 10 : t < PLAY ? t - PAUSE : t - PLAY, t < NEXT ? t : t - (t < BACK ? NEXT : BACK), 999, 999] });
   const begin = async () => { // half a second of silence first: the last run's sound must not ring into this one
     e.cover(cover, light);
     e.load(o.set);
@@ -358,10 +360,12 @@ export async function preview(stvis, out, o) {
   let last4, screen = over && playerScreen(o.width, o.height, light, cover), trail = null;
   await begin();
   for (let f = 0; f <= last; f++) {
-    if (f === at(NEXT) && !o.song) {
-      if (cover) e.cover(readCover('next'), light);
-      e.track(NEXT_SONG, song);
+    if ((f === at(NEXT) || f === at(BACK)) && !o.song) {
+      const back = f === at(BACK);
+      if (cover) e.cover(back ? cover : readCover('next'), light);
+      e.track(back ? track1 : NEXT_SONG, song);
     }
+    if (f === at(BACK) + 1 && !o.song && over) screen = playerScreen(o.width, o.height, light, cover);
     if (f === at(NEXT) + 1 && !o.song && cover && over) screen = playerScreen(o.width, o.height, light, readCover('next')); // a frame late: the first one shows the preset's own jump
     const px = await e.draw(scene(f / FPS), track);
     if (over) {
@@ -396,23 +400,23 @@ export async function preview(stvis, out, o) {
     const m = k => median(bare.map(b => b[k]));
     lines.push(`above the player (${o.over ?? 'dark'} screen here): covers ${pct(m('alpha'))} of it; adds ${m('dark').toFixed(1)} of 100 to a black screen, takes ${m('light').toFixed(1)} from a white one (0: not seen there)`);
   }
-  let phone = o.tier ? 0 : Infinity;
+  let cost = null;
   if (!o.times && !o.tier) { // timed while it plays, 2 s in
     await begin();
     for (let f = 0; f < 2 * FPS; f++) await e.draw(scene(f / FPS), track);
-    for (let i = 0; i < 4 && phone > HEAVY; i++) phone = Math.min(phone, await e.phoneMs()); // a busy GPU makes one reading too high
+    cost = await e.cost();
   }
-  if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, engine: e, phone });
+  if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, engine: e, cost });
 
   // The last run's frames at the same moments, when there is one
-  const key = crypto.createHash('sha1').update(out).digest('hex').slice(0, 12), memo = path.join(os.tmpdir(), `stvis-preview-${key}.json`);
+  const same = JSON.stringify([o.src, tops, tw, o.width, o.height, o.audio, o.start, o.cover, o.track, o.lyrics, o.set, o.tier, o.over, o.reduceMotion]);
+  const key = crypto.createHash('sha1').update(same).digest('hex').slice(0, 12), memo = path.join(os.tmpdir(), `stvis-preview-${key}.json`);
   let before = null;
   if (!o.times) {
     try { before = JSON.parse(fs.readFileSync(memo, 'utf8')); } catch { /* the first run */ }
-    const same = JSON.stringify([o.id, tops, tw, o.width, o.height, o.audio, o.start, o.cover, o.track, o.lyrics, o.set, o.tier, o.over, o.reduceMotion]);
     const hash = crypto.createHash('sha1').update(fs.readFileSync(stvis)).digest('hex');
-    const now = { hash, same, thumbs: tops.map(t => thumbs.get(at(t))).map(t => ({ ...t, rgb: t.rgb.toString('base64') })) };
-    const last = before?.same !== same ? null : before.hash === hash ? before.last : { thumbs: before.thumbs }; // run again unchanged: still the edit before
+    const now = { hash, thumbs: tops.map(t => thumbs.get(at(t))).map(t => ({ ...t, rgb: t.rgb.toString('base64') })) };
+    const last = !before ? null : before.hash === hash ? before.last : { thumbs: before.thumbs }; // run again unchanged: still the edit before
     fs.writeFileSync(memo, JSON.stringify({ ...now, last }));
     before = last?.thumbs.map(t => ({ ...t, rgb: Buffer.from(t.rgb, 'base64') }));
   }
@@ -468,7 +472,7 @@ function startClip(file, track, o) {
   return p;
 }
 
-function findings(lines, { alone, cov, calm, frames, change, rows, found, cover, engine, phone }) {
+function findings(lines, { alone, cov, calm, frames, change, rows, found, cover, engine, cost }) {
   const bright = frames.map(s => { let v = 0; for (let i = 0; i < s.px.length; i += 3) v += luma(s.px, i); return v / (s.px.length / 3) / 2.55; });
   const own = cov.length ? cov.map(l => l.dark) : bright; // the preset's own light, without the sample screen
   if (found.length) {
@@ -505,6 +509,9 @@ function findings(lines, { alone, cov, calm, frames, change, rows, found, cover,
   }
   const stats = engine.M._malloc(15 * 8);
   engine.M._stvis_web_get_stats(stats);
-  if (phone > HEAVY) lines.push('TOO HEAVY FOR A PHONE: it has 16 ms a frame, 8 at 60 fps, and this takes several times that; the app will draw it smaller and blurrier');
+  if (cost) {
+    const all = cost.passes.reduce((a, b) => a + b, 0), by = cost.passes.map((v, i) => [engine.passes[i] ?? 'the engine', Math.round(v / all * 100)]).filter(p => p[1] >= 5).sort((a, b) => b[1] - a[1]);
+    lines.push(`${cost.ms > HEAVY ? 'TOO HEAVY FOR A PHONE, the app will draw it smaller and blurrier' : 'cost'}: about ${Math.round(cost.ms)} ms of GPU a frame on a mid phone at full size (right within 2 times; it has 16, at 60 fps 8): ${by.map(p => `${p[0]} ${p[1]}%`).join(', ')}`);
+  }
   lines.push(`${(engine.M.HEAPF64[(stats >> 3) + 2] / 1048576).toFixed(1)} MB of 64 MB GPU memory at ${engine.w} x ${engine.h} (drawn here by ${engine.gpuName})`);
 }

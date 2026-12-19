@@ -18,7 +18,7 @@ const USAGE = `usage:
   stvis-pack preview <preset_dir | preset.stvis> [-o prefix]
                    packs, plays 10 s of music, a pause and a new track; prints what the picture does and writes
                    <prefix>_sheet.png (stills, what moved, the spectrum); --clip: also <prefix>_clip.mp4 with sound
-                   only some moments: --at 3.2,4.5 (up to 4: each whole too, for a detail) | --from 3 --to 4 --frames 12
+                   only some moments, 0 to 30 s (a pause at 10, another track at 12, the first again at 22): --at 3.2,4.5 (up to 4: each whole too, for a detail) | --from 3 --to 4 --frames 12
                    the whole song, start to end at its real length: --song (8 stills) | --song --at 60,170
                    conditions: --audio <file | part of a Studio track's title> --start SEC
                    --lyrics <words | lines | none | file.lrc> --track title=...,artist=...,album=...,genre=...,
@@ -238,11 +238,11 @@ async function runPreview(o) {
   });
   const times = o.at ? o.at.split(',').map(Number)
     : o.from !== undefined ? Array.from({ length: o.frames }, (_, i) => +o.from + i * (o.to - o.from) / Math.max(1, o.frames - 1)) : null;
-  if (times?.some(t => !(t >= 0 && (o.song || t < 13)))) usage('--at, --from, --to: seconds from 0 to 13, or of the whole song with --song');
+  if (times?.some(t => !(t >= 0 && (o.song || t <= 30)))) usage('--at, --from, --to: seconds from 0 to 30 (a pause at 10, another track at 12, the first one again at 22), or of the whole song with --song');
   if (o.song && (o.start || o.clip)) usage('--song plays the whole song and writes stills: no --start, no --clip');
   let r;
   try {
-    r = await (await import('./preview.mjs')).preview(stvis, out, { ...o, set, times: times ?? (o.song ? [] : null), transparent: manifest.transparent, id: manifest.id });
+    r = await (await import('./preview.mjs')).preview(stvis, out, { ...o, set, times: times ?? (o.song ? [] : null), transparent: manifest.transparent, src: path.resolve(o._[1]), passes: manifest.passes.map(p => p.id) });
   } catch (e) {
     console.error(`ERROR [${e.code ?? 'E_INTERNAL'}] ${e.message}`);
     if (e.code === 'E_SHADER_COMPILE') for (const d of await wgslDiagnostics(unzipSync(new Uint8Array(fs.readFileSync(stvis))))) console.error(formatDiagnostic(d));
