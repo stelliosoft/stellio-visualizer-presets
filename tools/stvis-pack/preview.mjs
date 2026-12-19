@@ -329,9 +329,9 @@ export async function preview(stvis, out, o) {
     lines.push(`with no sound, in 1 s: ${effect(compare(still[FPS], still[2 * FPS]))}`);
     lines.push(`what the sound changes (of 100, by areas, not fine detail; ${(from / RATE).toFixed(1)} to ${(from / RATE + 2.5).toFixed(1)} s): all of it ${loss[0].toFixed(1)}; the bass (under 250 Hz) ${part[0]}, the mids ${part[1]}, the highs (over 4 kHz) ${part[2]}`);
     const seen = [0, 1, 2].filter(i => loss[i + 1] >= 0.2), pairs = seen.flatMap((i, n) => seen.slice(n + 1).map(j => alike(maps[i], maps[j])));
-    if (pairs.length && alone <= 1) { // in a picture that moves by itself every sound shifts everything: no telling whose place is whose
+    if (pairs.length && alone <= 0.5) { // in a picture that moves by itself every sound shifts everything: no telling whose place is whose
       const same = pairs.reduce((a, b) => a + b) / pairs.length, names = seen.map(i => ['bass', 'mids', 'highs'][i]).join(', ');
-      lines.push(`${names} show in ${same > 0.8 ? 'THE SAME places: they look like one sound, give each its own' : same > 0.5 ? 'partly the same places' : 'places of their own'} (${same.toFixed(2)} alike; "who moves what" in the sheet)`);
+      lines.push(`${names} show in ${same > 0.9 ? 'THE SAME places: they look like one sound, give each its own' : same > 0.5 ? 'partly the same places' : 'places of their own'} (${same.toFixed(2)} alike; "who moves what" in the sheet)`);
     }
     parts = partsMap(maps.map((m, i) => (seen.includes(i) ? m : m.fill(0))), full[0], tw, Math.max(1, Math.round(o.height * tw / o.width)));
     e.size(o.width, o.height);
@@ -349,15 +349,13 @@ export async function preview(stvis, out, o) {
   const thumbs = new Map(), frames = [], bare = [], own = [];
   let screen = over && playerScreen(o.width, o.height, light, cover), trail = null;
   await begin();
-  let ms = 0;
   for (let f = 0; f <= last; f++) {
     if (f === at(NEXT)) {
       if (cover) e.cover(readCover('next'), light);
       e.track(NEXT_SONG, song);
     }
     if (f === at(NEXT) + 1 && cover && over) screen = playerScreen(o.width, o.height, light, readCover('next')); // a frame late: the first one shows the preset's own jump
-    const t0 = performance.now(), px = await e.draw(scene(f / FPS), track);
-    ms += performance.now() - t0;
+    const px = await e.draw(scene(f / FPS), track);
     if (over) {
       if (!o.times) own.push(cover100(px));
       if (f % 30 === 0 && !o.times) bare.push(own.at(-1));
@@ -388,7 +386,13 @@ export async function preview(stvis, out, o) {
     const m = k => median(bare.map(b => b[k]));
     lines.push(`above the player (${o.over ?? 'dark'} screen here): covers ${pct(m('alpha'))} of it; adds ${m('dark').toFixed(1)} of 100 to a black screen, takes ${m('light').toFixed(1)} from a white one (0: not seen there)`);
   }
-  if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, ms: ms / frames.length, width: o.width, height: o.height, engine: e });
+  let phone = 0;
+  if (!o.times && !o.tier) { // timed while it plays, 2 s in
+    await begin();
+    for (let f = 0; f < 2 * FPS; f++) await e.draw(scene(f / FPS), track);
+    phone = await e.phoneMs();
+  }
+  if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, engine: e, phone });
 
   // The last run's frames at the same moments, when there is one
   const key = crypto.createHash('sha1').update(out).digest('hex').slice(0, 12), memo = path.join(os.tmpdir(), `stvis-preview-${key}.json`);
@@ -454,7 +458,7 @@ function startClip(file, track, o) {
   return p;
 }
 
-function findings(lines, { alone, cov, calm, frames, change, rows, found, cover, ms, width, height, engine }) {
+function findings(lines, { alone, cov, calm, frames, change, rows, found, cover, engine, phone }) {
   const bright = frames.map(s => { let v = 0; for (let i = 0; i < s.px.length; i += 3) v += luma(s.px, i); return v / (s.px.length / 3) / 2.55; });
   const own = cov.length ? cov.map(l => l.dark) : bright; // the preset's own light, without the sample screen
   if (found.length) {
@@ -491,5 +495,6 @@ function findings(lines, { alone, cov, calm, frames, change, rows, found, cover,
   }
   const stats = engine.M._malloc(15 * 8);
   engine.M._stvis_web_get_stats(stats);
-  lines.push(`${ms.toFixed(1)} ms a frame at ${width} x ${height} on this machine (${engine.gpuName}), reading it back included; ${(engine.M.HEAPF64[(stats >> 3) + 2] / 1048576).toFixed(1)} MB of 64 MB GPU memory`);
+  if (phone > 35) lines.push('TOO HEAVY FOR A PHONE: it has 16 ms a frame, 8 at 60 fps, and this takes several times that; the app will draw it smaller and blurrier');
+  lines.push(`${(engine.M.HEAPF64[(stats >> 3) + 2] / 1048576).toFixed(1)} MB of 64 MB GPU memory at ${engine.w} x ${engine.h} (drawn here by ${engine.gpuName})`);
 }
