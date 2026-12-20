@@ -9,7 +9,10 @@ import crypto from 'node:crypto';
 import { CACHE, Engine, FPS, RATE, download, writeWhole } from './engine.mjs';
 import { Sheet, moved, movedGain, thumb } from './sheet.mjs';
 
-const MUSIC = 10, PAUSE = 10, PLAY = 11, NEXT = 12, BACK = 22, END = 13; // seconds: the music, then a pause, play, a new track; past END (--at) the first one again
+const MUSIC = 10, PAUSE = 10; // seconds: the music, then a pause (--pause long), play, a new track a second later; past END (--at) the first one again
+let PLAY, NEXT, BACK, END;
+const timeline = pause => { PLAY = PAUSE + pause; NEXT = PLAY + 1; END = NEXT + 1; BACK = NEXT + 10; };
+timeline(1);
 const HEAVY = 32; // ms a frame on a mid phone: twice what it has, as the estimate is right within 2 times
 const at = t => Math.round(t * FPS);
 
@@ -283,6 +286,7 @@ function textContrast(s, from, to) {
  * o.times: only these seconds, larger, with no clip and no findings; with o.song, seconds of the whole song ([]: 8 over it).
  */
 export async function preview(stvis, out, o) {
+  timeline(o.pause ?? 1);
   const over = o.transparent && o.over !== 'none';
   const till = Math.max(END, ...(o.times ?? []));
   const built = o.song && !o.audio && referenceTrack(MUSIC * RATE); // the built-in 10 s, round and round
@@ -299,7 +303,7 @@ export async function preview(stvis, out, o) {
   e.tier = o.tier;
   const [x0, y0, side] = coverAt(o.width, o.height), light = over && o.over === 'light';
   const track1 = { ...SONG, ...o.track, ...(o.song && { length }) }, song = readSong(o.lyrics ?? 'words', e.Text, o.song ? length : 60);
-  const pos = t => (o.song || t < PAUSE ? t : t < PLAY ? PAUSE : t < NEXT ? t - 1 : t - (t < BACK ? NEXT : BACK));
+  const pos = t => (o.song || t < PAUSE ? t : t < PLAY ? PAUSE : t < NEXT ? t - (PLAY - PAUSE) : t - (t < BACK ? NEXT : BACK));
   const scene = t => ({ t, pos: pos(t), reduceMotion: o.reduceMotion, overlay: over, coverRect: over ? [x0 / o.width, y0 / o.height, side / o.width, side / o.height] : undefined, playing: o.song || t < PAUSE || t >= PLAY,
     events: o.song ? [t + 10, t, 999, 999] : [t < PAUSE ? t + 10 : t < PLAY ? t - PAUSE : t - PLAY, t < NEXT ? t : t - (t < BACK ? NEXT : BACK), 999, 999] });
   const begin = async () => { // half a second of silence first: the last run's sound must not ring into this one
@@ -352,7 +356,7 @@ export async function preview(stvis, out, o) {
   // The track, then a pause, play and a new track with another cover
   const found = o.times ? [] : beats(rows), strongest = found.filter(f => f > 60).sort((a, b) => rise(b) - rise(a))[0] ?? at(6);
   function rise(f) { return rows[f + 4].subarray(6, 20).reduce((s, v) => s + v, 0) - rows[f - 2].subarray(6, 20).reduce((s, v) => s + v, 0); }
-  const tops = o.times ?? [...(o.audio ? [1, 3, 5, 7, 9] : [1, 3.2, 5.2, 6.8, 9.6]), PAUSE + 0.8, NEXT + 0.15, NEXT + 0.9];
+  const tops = o.times ?? [...(o.audio ? [1, 3, 5, 7, 9] : [1, 3.2, 5.2, 6.8, 9.6]), PLAY - 0.2, NEXT + 0.15, NEXT + 0.9];
   const names = o.times ? [] : [...(o.audio ? ['', '', '', '', ''] : ['calm', 'groove', 'build', 'drop', 'settle']), 'paused', 'new track', ''];
   const burst = o.times ? [] : Array.from({ length: 8 }, (_, i) => strongest + i * 3);
   const last = o.times ? at(Math.max(...o.times)) : at(END) - 1;
@@ -410,7 +414,7 @@ export async function preview(stvis, out, o) {
   if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, engine: e, cost });
 
   // The last run's frames at the same moments, when there is one
-  const same = JSON.stringify([o.src, tops, tw, o.width, o.height, o.audio, o.start, o.cover, o.track, o.lyrics, o.set, o.tier, o.over, o.reduceMotion]);
+  const same = JSON.stringify([o.src, tops, tw, o.width, o.height, o.audio, o.start, o.cover, o.track, o.lyrics, o.set, o.tier, o.over, o.reduceMotion, o.pause]);
   for (const f of fs.readdirSync(os.tmpdir())) { // about 1 MB each
     if (f.startsWith('stvis-preview-') && Date.now() - (fs.statSync(path.join(os.tmpdir(), f), { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 2 * 864e5) fs.rmSync(path.join(os.tmpdir(), f), { force: true });
   }
@@ -492,7 +496,7 @@ function findings(lines, { alone, cov, calm, frames, change, rows, found, cover,
     const [lit, moves] = [more(own), more(change)], sign = v => `${v < 0 ? '' : '+'}${v}%`;
     lines.push(`the loud part against the calm start: light ${sign(lit)}, movement ${sign(moves)}${Math.max(Math.abs(lit), moves) < 15 ? ': THE SONG GETS BIG AND THE PICTURE DOES NOT' : ''}`);
   }
-  lines.push(`paused: ${effect(compare(frames[at(PAUSE + 0.5)], frames[at(PLAY) - 1]))} in the last 0.5 s`);
+  lines.push(`paused: ${effect(compare(frames[at(PLAY - 0.5)], frames[at(PLAY) - 1]))} in the last 0.5 s`);
   lines.push(`new track${cover ? ' and cover' : ''}: ${effect(compare(frames[at(NEXT) - 1], frames[at(NEXT)]))} in its first frame (${change[at(NEXT) - 1].toFixed(1)} in the frame before)`);
   // a jump: far over the frames around it while the sound stays even
   const flux = rows.map((r, f) => (f ? r.reduce((s, v, i) => s + Math.abs(v - rows[f - 1][i]), 0) : 0)), even = median(flux);

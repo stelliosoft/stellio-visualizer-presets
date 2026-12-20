@@ -21,7 +21,7 @@ const USAGE = `usage:
   stvis-pack preview <preset_dir | preset.stvis> [-o prefix]
                    packs, plays 10 s of music, a pause and a new track; prints what the picture does and writes
                    <prefix>_sheet.png (stills, what moved, the spectrum); --clip: also <prefix>_clip.mp4 with sound
-                   only some moments, 0 to 30 s (a pause at 10, another track at 12, the first again at 22): --at 3.2,4.5 (up to 4: each whole too, for a detail) | --from 3 --to 4 --frames 12
+                   only some moments, 0 to 30 s (a pause at 10, play at 11, another track at 12, the first again at 22; --pause SEC holds the pause longer and moves the rest by as much): --at 3.2,4.5 (up to 4: each whole too, for a detail) | --from 3 --to 4 --frames 12
                    the whole song, start to end at its real length: --song (8 stills) | --song --at 60,170
                    conditions: --audio <file | part of a Studio track's title> --start SEC
                    --lyrics <words | lines | none | file.lrc> --track title=...,artist=...,album=...,genre=...,
@@ -36,12 +36,12 @@ function parseArgs(argv) {
   const valued = { '-o': 'output', '--output': 'output', '--frames': 'frames', '--width': 'width', '--height': 'height',
     '--sheet': 'sheet', '--mp4': 'mp4', '--headless': 'headless', '--preview': 'preview', '--audio': 'audio', '--start': 'start', '--cover': 'cover', '--lyrics': 'lyrics',
     '--engine': 'engine', '--port': 'port',
-    '--at': 'at', '--from': 'from', '--to': 'to', '--tier': 'tier', '--over': 'over' };
+    '--at': 'at', '--from': 'from', '--to': 'to', '--tier': 'tier', '--over': 'over', '--pause': 'pause' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a in valued) {
       if (i + 1 >= argv.length) usage(`${a} needs a value`);
-      opts[valued[a]] = ['frames', 'width', 'height', 'tier', 'port'].includes(valued[a]) ? parseInt(argv[++i], 10) : argv[++i];
+      opts[valued[a]] = ['frames', 'width', 'height', 'tier', 'port'].includes(valued[a]) ? parseInt(argv[++i], 10) : valued[a] === 'pause' ? +argv[++i] : argv[++i];
     } else if (a === '--track') opts.track = trackOf(argv[++i] ?? '');
     else if (a === '--set') (opts.set ??= []).push(argv[++i] ?? usage('--set needs param=value'));
     else if (a === '--clip' || a === '--song') opts[a.slice(2)] = true;
@@ -190,7 +190,7 @@ async function runLive(o) {
 async function runPreview(o) {
   const src = path.resolve(o._[1] ?? usage('preview needs a preset folder or a .stvis file'));
   const isDir = fs.statSync(src, { throwIfNoEntry: false })?.isDirectory(), name = path.basename(src).replace(/\.stvis$/, '');
-  for (const [k, min, max] of [['width', 16, 4096], ['height', 16, 4096], ['frames', 1, 64], ['tier', 0, 3], ['start', 0, 1e5]]) {
+  for (const [k, min, max] of [['width', 16, 4096], ['height', 16, 4096], ['frames', 1, 64], ['tier', 0, 3], ['start', 0, 1e5], ['pause', 0.5, 15]]) {
     if (o[k] !== undefined && !(+o[k] >= min && +o[k] <= max)) usage(`--${k}: a number from ${min} to ${max}`);
   }
   const inside = p => { const r = path.relative(src, p); return isDir && !r.startsWith('..') && !r.startsWith('.stvis') && !path.isAbsolute(r); };
@@ -212,7 +212,8 @@ async function runPreview(o) {
   });
   const times = o.at ? o.at.split(',').map(Number)
     : o.from !== undefined ? Array.from({ length: o.frames }, (_, i) => +o.from + i * (o.to - o.from) / Math.max(1, o.frames - 1)) : null;
-  if (times?.some(t => !(t >= 0 && (o.song || t <= 30)))) usage('--at, --from, --to: seconds from 0 to 30 (a pause at 10, another track at 12, the first one again at 22), or of the whole song with --song');
+  const late = (o.pause ?? 1) - 1; // a longer pause moves play, the new track and the first one's return
+  if (times?.some(t => !(t >= 0 && (o.song || t <= 30 + late)))) usage(`--at, --from, --to: seconds from 0 to ${30 + late} (a pause at 10, play at ${11 + late}, another track at ${12 + late}, the first one again at ${22 + late}), or of the whole song with --song`);
   if (o.song && (o.start || o.clip)) usage('--song plays the whole song and writes stills: no --start, no --clip');
   let r;
   try {
