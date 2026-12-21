@@ -1,13 +1,21 @@
 // What a long step tells whoever watches the output (often an agent on another machine): what it does, the MB
 // downloaded, a line every 10 s while it is at it, a time limit, and on failure what failed, where and what to do.
 // These lines go to stderr; stdout keeps the results.
-import http from 'node:http';
 import { Worker } from 'node:worker_threads';
 
 // Node's fetch goes past HTTPS_PROXY unless told to use it: a Node with http.setGlobalProxyFromEnv is told here, an
 // older one by NODE_USE_ENV_PROXY=1 (where it has it).
 const PROXY = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'].find(k => process.env[k]);
-if (PROXY && !process.env.NODE_USE_ENV_PROXY) http.setGlobalProxyFromEnv?.();
+let proxySet = !PROXY || !!process.env.NODE_USE_ENV_PROXY, hasGlobalProxy = false;
+async function ensureProxy() {
+  if (proxySet) return;
+  proxySet = true;
+  const { default: http } = await import('node:http');
+  if (http.setGlobalProxyFromEnv) {
+    http.setGlobalProxyFromEnv();
+    hasGlobalProxy = true;
+  }
+}
 
 export const NET_TIMEOUT = 30e3;
 const RETRY_AFTER = 2e3;
@@ -42,7 +50,12 @@ setInterval(() => {
   const s = (t - now.since) / 1000, left = now.total && c ? Math.round(s / c * (now.total - c)) : null;
   line(t, 'still ' + now.what + ', ' + Math.round(s) + ' s in' + (now.count ? ', frame ' + c + (now.total ? ' of about ' + now.total : '') + (left !== null ? ', about ' + left + ' s left' : '') : ''));
 }, 250);`;
-let beat = null, current = null;
+let beat = null, beatTimer = null, current = null;
+
+function ensureBeat() {
+  if (!beat) (beat = new Worker(BEAT, { eval: true, execArgv: [] })).unref(); // no --input-type=module: BEAT is CommonJS
+  return beat;
+}
 
 /**
  * Says `what...`, then every 5 s that it is still at it (with count: the frame count[0] reached, of total) until the
@@ -51,11 +64,20 @@ let beat = null, current = null;
  */
 export function step(what, { count = null, total = 0, stall = 0, limit = 0, why = '', every = 5e3 } = {}) {
   say(`${what}...`);
-  if (!beat) (beat = new Worker(BEAT, { eval: true, execArgv: [] })).unref(); // no --input-type=module: BEAT is CommonJS
   const outer = current;
   current = { what, count, total, stall, limit, why, every, origin: performance.timeOrigin };
-  beat.postMessage(current);
-  return () => { current = outer; beat.postMessage(outer ?? { origin: performance.timeOrigin }); };
+  if (beat) beat.postMessage(current);
+  else if (limit || stall || every < 5e3) ensureBeat().postMessage(current);
+  else if (!beatTimer) {
+    // Fast steps (like a cached pack) finish before a heartbeat is ever due: spawn the watchdog only if still running.
+    beatTimer = setTimeout(() => { beatTimer = null; if (current) ensureBeat().postMessage(current); }, 250);
+    beatTimer.unref();
+  }
+  return () => {
+    current = outer;
+    if (beat) beat.postMessage(outer ?? { origin: performance.timeOrigin });
+    else if (!current && beatTimer) { clearTimeout(beatTimer); beatTimer = null; }
+  };
 }
 
 const mb = n => (n / 1048576).toFixed(1);
@@ -70,13 +92,14 @@ function reason(e) {
 function hint(url) {
   const host = new URL(url).host;
   return `no network to ${host}: check \`curl -I ${url}\` works here, then retry; behind a proxy set HTTPS_PROXY`
-    + (PROXY && !process.env.NODE_USE_ENV_PROXY && !http.setGlobalProxyFromEnv ? ` and NODE_USE_ENV_PROXY=1 (Node ${process.version} skips ${PROXY} without it) or use a newer Node` : '');
+    + (PROXY && !process.env.NODE_USE_ENV_PROXY && !hasGlobalProxy ? ` and NODE_USE_ENV_PROXY=1 (Node ${process.version} skips ${PROXY} without it) or use a newer Node` : '');
 }
 
 const netError = (message, extra) => Object.assign(new Error(message + (extra ? `; ${extra}` : '')), { code: 'E_NETWORK' });
 
 /** One fetch: the answer's headers within `timeout` ms, or the failure's words. */
 async function once(url, init, timeout) {
+  await ensureProxy();
   const ac = new AbortController(), timer = setTimeout(() => ac.abort(), timeout);
   try {
     const r = await fetch(url, { ...init, signal: ac.signal });

@@ -423,8 +423,9 @@ export function createPacker(deps) {
     const key = deps.shaderCache && JSON.stringify([name, src, args]), kept = key && deps.shaderCache.get(key);
     if (kept) return { ok: true, files: kept };
     if (!shdc) {
-      shdc = await deps.shdcFactory({
-        instantiateWasm: (imports, ok) => { WebAssembly.instantiate(deps.shdcModule, imports).then(i => ok(i, deps.shdcModule)); return {}; },
+      const { shdcFactory, shdcModule } = deps.shdcFactory ? deps : await deps.loadShdc();
+      shdc = await shdcFactory({
+        instantiateWasm: (imports, ok) => { WebAssembly.instantiate(shdcModule, imports).then(i => ok(i, shdcModule)); return {}; },
         print: s => { shdcLog.out += s + '\n'; },
         printErr: s => { shdcLog.err += s + '\n'; },
       });
