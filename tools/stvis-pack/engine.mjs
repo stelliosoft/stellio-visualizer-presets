@@ -313,7 +313,7 @@ export class Engine {
     M._stvis_web_push_pcm(this.pcm, WINDOW, 1, RATE, AHEAD, 1 / FPS, 1);
     this.beat[0]++;
     if (!look) {
-      if (process.env.STVIS_NO_IDLE) this.check(M._stvis_web_render_frame()); else this.renderIdle();
+      this.renderIdle();
       if (this.gpuErrors.size) throw Object.assign(new Error(`WebGPU: ${[...this.gpuErrors].join('; ')}`), { code: 'E_SHADER_COMPILE' });
       return null;
     }
