@@ -18,29 +18,44 @@ export function within(promise, ms, what) {
   return Promise.race([promise, new Promise((_, no) => { timer = setTimeout(() => no(new Error(what)), ms); })]).finally(() => clearTimeout(timer));
 }
 
-// A thread of its own: it speaks while the main one is blocked in npm, clang or an endless update.c.
+/** A progress line on stderr, after the seconds since the start: `[2.4s] text`. */
+export const say = text => console.error(`[${(performance.now() / 1000).toFixed(1)}s] ${text}`);
+
+// A thread of its own: it speaks, and ends a stalled run, while the main one is blocked in npm, clang or update.c.
 const BEAT = `const { parentPort } = require('node:worker_threads'), fs = require('node:fs');
-let now = null;
-parentPort.on('message', m => { now = m && { ...m, since: Date.now(), told: Date.now() }; });
+let now = null, origin = 0;
+parentPort.on('message', m => { origin = m.origin; const t = Date.now(); now = m.what && { ...m, since: t, told: t, moved: t, last: -1 }; });
+const line = (t, s) => fs.writeSync(2, '[' + ((t - origin) / 1000).toFixed(1) + 's] ' + s + '\\n');
 setInterval(() => {
   const t = Date.now();
-  if (!now || t - now.told < now.every) return;
+  if (!now) return;
+  const c = now.count ? now.count[0] : 0;
+  if (c !== now.last) { now.last = c; now.moved = t; }
+  const stalled = now.stall && t - now.moved > now.stall, late = now.limit && t - now.since > now.limit;
+  if (stalled || late) {
+    line(t, 'ERROR [E_TIMEOUT] ' + now.what + ': ' + (stalled ? 'nothing moved for ' + now.stall / 1000 : 'not done in ' + now.limit / 1000) + ' s, '
+      + Math.round((t - now.since) / 1000) + ' s in' + (now.why ? ': ' + now.why : ''));
+    process.kill(process.pid, 'SIGKILL');
+  }
+  if (t - now.told < now.every) return;
   now.told = t;
-  fs.writeSync(2, '  still ' + now.what + ', ' + Math.round((t - now.since) / 1000) + ' s' + (now.count ? ', frame ' + now.count[0] : '') + '\\n');
+  const s = (t - now.since) / 1000, left = now.total && c ? Math.round(s / c * (now.total - c)) : null;
+  line(t, 'still ' + now.what + ', ' + Math.round(s) + ' s in' + (now.count ? ', frame ' + c + (now.total ? ' of about ' + now.total : '') + (left !== null ? ', about ' + left + ' s left' : '') : ''));
 }, 250);`;
 let beat = null, current = null;
 
 /**
- * Prints `what...`, then every `every` ms "still <what>, N s" (and the frame count[0] reached) until the returned
- * end(), which goes back to the step around this one.
+ * Says `what...`, then every 5 s that it is still at it (with count: the frame count[0] reached, of total) until the
+ * returned end(), which goes back to the step around this one. The run ends, saying what stalled and why may be (`why`),
+ * when count stays still for `stall` ms or the step takes over `limit` ms: a blocked main thread too.
  */
-export function step(what, count = null, every = 10e3) {
-  console.error(`${what}...`);
+export function step(what, { count = null, total = 0, stall = 0, limit = 0, why = '', every = 5e3 } = {}) {
+  say(`${what}...`);
   if (!beat) (beat = new Worker(BEAT, { eval: true, execArgv: [] })).unref(); // no --input-type=module: BEAT is CommonJS
   const outer = current;
-  current = { what, count, every };
+  current = { what, count, total, stall, limit, why, every, origin: performance.timeOrigin };
   beat.postMessage(current);
-  return () => { current = outer; beat.postMessage(outer); };
+  return () => { current = outer; beat.postMessage(outer ?? { origin: performance.timeOrigin }); };
 }
 
 const mb = n => (n / 1048576).toFixed(1);
@@ -92,7 +107,7 @@ export async function request(url, init = {}, { what = String(url), extra = '', 
     const { r, ac, failure } = await once(url, init, timeout);
     if (r) return Object.assign(r, { abort: () => ac.abort() });
     if (attempt === 2) throw gaveUp(what, url, failure, extra);
-    console.error(`  ${what}: ${failure}, trying again in ${RETRY_AFTER / 1000} s`);
+    say(`${what}: ${failure}, trying again in ${RETRY_AFTER / 1000} s`);
     await new Promise(r => setTimeout(r, RETRY_AFTER));
   }
 }
@@ -116,7 +131,7 @@ export async function download(url, good, { what = String(url), extra = '', time
           parts.push(chunk);
           got += chunk.length;
           stall();
-          if (Date.now() - told > 2000) { told = Date.now(); console.error(`  ${what}: ${mb(got)}${total ? ` of ${mb(total)}` : ''} MB`); }
+          if (Date.now() - told > 2000) { told = Date.now(); say(`${what}: ${mb(got)}${total ? ` of ${mb(total)}` : ''} MB`); }
         }
       } catch (e) {
         failure ??= reason(e);
@@ -130,7 +145,7 @@ export async function download(url, good, { what = String(url), extra = '', time
       }
     }
     if (attempt === 2) throw gaveUp(what, url, failure, extra);
-    console.error(`  ${what}: ${failure}, trying again in ${RETRY_AFTER / 1000} s`);
+    say(`${what}: ${failure}, trying again in ${RETRY_AFTER / 1000} s`);
     await new Promise(r => setTimeout(r, RETRY_AFTER));
   }
 }

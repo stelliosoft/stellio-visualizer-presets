@@ -4,9 +4,8 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { Worker } from 'node:worker_threads';
 import { canvasMaker } from './node.mjs';
-import { download, step, within } from './progress.mjs';
+import { download, step } from './progress.mjs';
 
 export const STUDIO = process.env.STVIS_STUDIO ?? 'https://stellio.ru/visualizer/studio/';
 export const FPS = 60, RATE = 48000, AHEAD = 0.15 * RATE, WINDOW = 2048 + 1024 + AHEAD;
@@ -44,15 +43,6 @@ async function engineDir(dir) {
     }
   }
   return path.join(CACHE, 'engine2', fs.readFileSync(latest, 'utf8'));
-}
-
-/** Ends the process with a word when no frame comes for 20 s: an endless loop in update.c blocks everything else. */
-function watchdog() {
-  const beat = new Int32Array(new SharedArrayBuffer(4));
-  new Worker(`const { workerData: b } = require('node:worker_threads'); let last = -1;
-    setInterval(() => { if (b[0] === last) { require('node:fs').writeSync(2, 'ERROR [E_WASM_TIMEOUT] no frame for 20 s: a loop that never ends, in update.c or a shader\\n'); process.kill(process.pid, 'SIGKILL'); } last = b[0]; }, 20000);`,
-  { eval: true, workerData: beat }).unref();
-  return beat;
 }
 
 /** A canvas as far as the engine's surface needs one: its current texture can be read back. */
@@ -95,20 +85,22 @@ const GAUGE_MS = 22; // the gauge's frame on a mid phone (Adreno 618), 1080 x 23
 export class Engine {
   static async open(stvis, { width, height, engine, tier = 0 }) {
     const dir = await engineDir(engine);
+    let end = step('starting WebGPU', { limit: 60e3, why: 'the GPU does not answer: another program may hold it; retry, or run where a GPU (or a software Vulkan) is' });
     let webgpu;
     try { webgpu = await import('webgpu'); } catch (e) { throw new Error(`the \`webgpu\` package does not load (npm install webgpu): ${e.message}`); }
     Object.assign(globalThis, webgpu.globals);
     const gpu = globalThis.__dawn = webgpu.create(['disable-dawn-features=timestamp_quantization']); // Dawn crashes once it is collected
-    const gpuWait = what => `no answer from the GPU in 30 s (${what}): another program may hold it; retry, or run on a machine with a GPU`;
-    const adapter = await within(gpu.requestAdapter(), 30e3, gpuWait('requestAdapter'));
+    const adapter = await gpu.requestAdapter();
     if (!adapter) throw new Error('no GPU for WebGPU (Linux without one: install a software Vulkan, e.g. mesa-vulkan-drivers)');
     const e = new Engine();
     e.gpuName = adapter.info?.description || adapter.info?.device || adapter.info?.vendor || 'GPU';
     e.clocked = adapter.features.has('timestamp-query');
-    e.device = await within(adapter.requestDevice({ requiredFeatures: e.clocked ? ['timestamp-query'] : [] }), 30e3, gpuWait('requestDevice'));
+    e.device = await adapter.requestDevice({ requiredFeatures: e.clocked ? ['timestamp-query'] : [] });
     e.gpuErrors = new Set();
     e.device.addEventListener('uncapturederror', ev => { ev.preventDefault(); e.gpuErrors.add(ev.error.message); });
-    e.beat = watchdog();
+    e.beat = new Int32Array(new SharedArrayBuffer(4)); // frames drawn, for the step that renders
+    end();
+    end = step(`starting the Studio's engine on ${e.gpuName}`, { limit: 60e3, why: engine ? `is ${dir} the Studio's engine?` : `delete ${dir} and retry` });
     e.canvas = fakeCanvas(width, height);
     globalThis.document ??= { querySelector: () => e.canvas };
     const scope = {};
@@ -116,7 +108,7 @@ export class Engine {
     e.Palette = scope.StvisPalette;
     e.Text = scope.StvisText;
     const factory = createRequire(import.meta.url)(path.join(dir, 'stvis_web.js'));
-    e.M = await within(factory({ preinitializedWebGPUDevice: e.device, printErr: () => {} }), 60e3, `the Studio's engine did not start in 60 s (${dir}): delete it and retry`);
+    e.M = await factory({ preinitializedWebGPUDevice: e.device, printErr: () => {} });
     e.check(e.M.ccall('stvis_web_init', 'number', ['string', 'number', 'number', 'number', 'number'], ['#canvas', width, height, 2, 0]));
     e.M._stvis_web_set_quality_tier(tier);
     e.zip = fs.readFileSync(stvis);
@@ -125,6 +117,7 @@ export class Engine {
     e.state = e.M._malloc(STATE_FLOATS * 4);
     e.M.HEAPF32.fill(0, e.state >> 2, (e.state >> 2) + STATE_FLOATS);
     e.size(width, height);
+    end();
     return e;
   }
 

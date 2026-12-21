@@ -58,10 +58,19 @@ test('a 404 or a web page instead of the file is not tried again, and says to up
 test('a step says it is still going while the main thread is blocked', () => {
   const code = `const { step } = await import(${JSON.stringify(pathToFileURL(path.join(here, '..', 'progress.mjs')).href)});
     const frames = new Int32Array(new SharedArrayBuffer(4)); frames[0] = 42;
-    step('compiling', frames, 300); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);`;
+    step('rendering', { count: frames, total: 84, every: 300 }); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);`;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stderr, /^compiling\.\.\.\n {2}still compiling, \d s, frame 42\n/);
+  assert.match(r.stderr, /^\[\d+\.\ds\] rendering\.\.\.\n\[\d+\.\ds\] still rendering, \d s in, frame 42 of about 84, about \d s left\n/);
+});
+
+test('a step stuck past its limit ends the run, naming the step, how long and why', () => {
+  const code = `const { step } = await import(${JSON.stringify(pathToFileURL(path.join(here, '..', 'progress.mjs')).href)});
+    step('starting WebGPU', { limit: 500, why: 'the GPU does not answer' }); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10000);`;
+  const t0 = Date.now(), r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+  assert.ok(Date.now() - t0 < 5000);
+  assert.equal(r.signal, 'SIGKILL');
+  assert.match(r.stderr, /ERROR \[E_TIMEOUT\] starting WebGPU: not done in 0\.5 s, \d s in: the GPU does not answer\n/);
 });
 
 test('preview with no network to the Studio and no engine cached exits 1 with what to do, not a hang', async () => {

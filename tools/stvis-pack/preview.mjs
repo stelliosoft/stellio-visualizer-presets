@@ -99,7 +99,8 @@ function findFfmpeg() {
 const ffmpeg = findFfmpeg();
 function decode(args, what) {
   if (!ffmpeg) throw new Error(`${what} needs ffmpeg (on the PATH, or npm install ffmpeg-static)`);
-  const r = spawnSync(ffmpeg, ['-v', 'error', ...args], { maxBuffer: 1 << 30 });
+  const r = spawnSync(ffmpeg, ['-v', 'error', ...args], { maxBuffer: 1 << 30, timeout: 120e3 });
+  if (r.error?.code === 'ETIMEDOUT') throw new Error(`${what}: ffmpeg did not finish reading it in 2 min: is the file whole?`);
   if (r.status !== 0) throw new Error(`${what}: ${r.stderr}`);
   return r.stdout;
 }
@@ -306,7 +307,9 @@ export async function preview(stvis, out, o) {
   const cover = readCover(o.cover ?? 'color'), e = await Engine.open(stvis, o), lines = [], whole = [];
   e.passes = o.passes;
   e.tier = o.tier;
-  step(`rendering at ${o.width}x${o.height} on ${e.gpuName}`, e.beat); // the frame count goes on until the process ends
+  const total = FPS / 2 + (o.times ? at(Math.max(...o.times)) : at(END) - 1) + (o.times ? 0 : 6 * 3 * FPS + (o.tier ? 0 : 2.5 * FPS + 24));
+  step(`rendering ${o.width}x${o.height} on ${e.gpuName}`, { count: e.beat, total: Math.round(total), stall: 20e3, // until the process ends
+    why: 'no frame came: a loop that never ends, in update.c or a shader, or ffmpeg stopped taking the clip' });
   const [x0, y0, side] = coverAt(o.width, o.height), light = over && o.over === 'light';
   const track1 = { ...SONG, ...o.track, ...(o.song && { length }) }, song = readSong(o.lyrics ?? 'words', e.Text, o.song ? length : 60);
   const pos = t => (o.song || t < PAUSE ? t : t < PLAY ? PAUSE : t < NEXT ? t - (PLAY - PAUSE) : t - (t < BACK ? NEXT : BACK));
@@ -403,7 +406,9 @@ export async function preview(stvis, out, o) {
   }
   if (clip) {
     clip.stdin.end();
+    const end = step('finishing the clip (ffmpeg)', { limit: 120e3, why: 'ffmpeg hangs: retry without --clip' });
     if (await clip.done !== 0) throw new Error('ffmpeg failed, its words are above');
+    end();
   }
 
   if (!o.times && change[1] > 4 && change[1] > 3 * change[2]) lines.push(`START: the first frame is ${change[1].toFixed(1)} (of 100) off the next one, a blink when the preset opens: start its state where it settles`);

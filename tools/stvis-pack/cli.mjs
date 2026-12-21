@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { PackError, formatDiagnostic, zipStage } from './packer.mjs';
 import { unzipSync } from './fflate.mjs';
 import { nodePacker, readTree } from './node.mjs';
+import { step } from './progress.mjs';
 
 const USAGE = `usage:
   stvis-pack live <preset_dir> [--port N]
@@ -150,10 +151,11 @@ function presetDir(o) {
 async function build(o) {
   const srcDir = presetDir(o);
   const packer = await nodePacker();
-  const t0 = performance.now();
+  const t0 = performance.now(), end = step(`packing ${path.basename(srcDir)}`);
   let r;
   try {
     r = await packer.pack(readTree(srcDir));
+    end();
   } catch (e) {
     if (!(e instanceof PackError)) throw e;
     printFailure(e);

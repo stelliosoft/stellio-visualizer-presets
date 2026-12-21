@@ -48,7 +48,7 @@ async function loadClang() {
     const { runClang } = await import(pathToFileURL(createRequire(path.join(clangPackage(), 'package.json')).resolve('@yowasp/clang')).href);
     await runClang(['clang', '--version'], {}, { stdout: null, stderr: null, fetchProgress: () => {} });
     clang = async (...a) => {
-      const end = step('compiling update.c (clang)');
+      const end = step('compiling update.c (clang)', { limit: 300e3, why: 'clang hangs on this update.c: simplify it, or retry' });
       try { return await runClang(...a); } finally { end(); }
     };
   }
