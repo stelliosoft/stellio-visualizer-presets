@@ -33,8 +33,8 @@ async function engineDir(dir) {
       const text = b => b[0] !== 0x3c; // '<': a web page
       const files = { 'stvis_web.js': text, 'stvis_web.wasm': b => b.readUInt32LE(0) === 0x6d736100, 'palette.js': text, 'text.js': text };
       const extra = `or set STVIS_STUDIO to another copy of the Studio, or pass --engine <folder> holding ${Object.keys(files).join(', ')}`;
-      const got = [];
-      for (const [f, good] of Object.entries(files)) got.push([f, await download(STUDIO + f, good, { what: `the Studio's engine (${f})`, extra })]);
+      const got = await Promise.all(Object.entries(files).map(async ([f, good]) =>
+        [f, await download(STUDIO + f, good, { what: `the Studio's engine (${f})`, extra })]));
       const id = crypto.createHash('sha256').update(Buffer.concat(got.map(([, b]) => b))).digest('hex').slice(0, 12);
       for (const [f, b] of got) writeWhole(path.join(CACHE, 'engine2', id, f), b);
       writeWhole(latest, id);
@@ -102,7 +102,7 @@ const NOTHING = new Proxy({}, { get: () => () => {} }); // a pass encoder that d
 
 /** One engine drawing one preset: load, cover, draw a frame of a scene, read it back as RGBA. */
 export class Engine {
-  static async open(stvis, { width, height, engine, tier = 0 }) {
+  static async open(stvis, { width, height, engine, tier = 0, zip = null, manifest = null }) {
     const dir = await engineDir(engine);
     let end = step('starting WebGPU', { limit: 60e3, why: 'the GPU does not answer: another program may hold it; retry, or run where a GPU (or a software Vulkan) is' });
     let webgpu;
@@ -130,10 +130,12 @@ export class Engine {
     e.M = await factory({ preinitializedWebGPUDevice: e.device, printErr: () => {} });
     e.check(e.M.ccall('stvis_web_init', 'number', ['string', 'number', 'number', 'number', 'number'], ['#canvas', width, height, 2, 0]));
     e.M._stvis_web_set_quality_tier(tier);
-    e.zip = fs.readFileSync(stvis);
-    e.idle = idlePasses(JSON.parse(new TextDecoder().decode(unzipSync(new Uint8Array(e.zip), { filter: f => f.name === 'manifest.json' })['manifest.json'])));
+    e.zip = zip ?? fs.readFileSync(stvis);
+    const man = manifest ?? JSON.parse(new TextDecoder().decode(unzipSync(new Uint8Array(e.zip), { filter: f => f.name === 'manifest.json' })['manifest.json']));
+    e.idle = idlePasses(man);
     e.zipAt = e.upload(e.zip);
     e.pcm = e.M._malloc(WINDOW * 4);
+    e.pcmZeroed = false;
     e.state = e.M._malloc(STATE_FLOATS * 4);
     e.M.HEAPF32.fill(0, e.state >> 2, (e.state >> 2) + STATE_FLOATS);
     e.size(width, height);
@@ -296,21 +298,55 @@ export class Engine {
     try { this.check(this.M._stvis_web_render_frame()); } finally { delete device.createCommandEncoder; }
   }
 
+  /** Writes PCM window and frame state directly into WASM heap without per-frame JS array allocations. */
+  pushFrameInput(s, track) {
+    const { M } = this, heap = M.HEAPF32, pcmOff = this.pcm >> 2;
+    if (track && s.playing) {
+      const end = Math.round(s.t * RATE) + AHEAD, from = end - WINDOW;
+      const srcStart = from > 0 ? from : 0, srcEnd = end < track.length ? (end > 0 ? end : 0) : track.length;
+      const dstStart = from < 0 ? -from : 0, copyLen = srcEnd > srcStart ? srcEnd - srcStart : 0;
+      if (dstStart > 0) heap.fill(0, pcmOff, pcmOff + Math.min(dstStart, WINDOW));
+      if (copyLen > 0) heap.set(track.subarray(srcStart, srcEnd), pcmOff + dstStart);
+      if (dstStart + copyLen < WINDOW) heap.fill(0, pcmOff + dstStart + copyLen, pcmOff + WINDOW);
+      this.pcmZeroed = false;
+    } else if (!this.pcmZeroed) {
+      heap.fill(0, pcmOff, pcmOff + WINDOW);
+      this.pcmZeroed = true;
+    }
+    this.sing(s.pos);
+    const n = this.now, st = this.state >> 2, ev = s.events, pal = this.palette, cr = s.coverRect;
+    heap[st] = s.t;
+    heap[st + 1] = 1 / FPS;
+    heap[st + 2] = s.pos;
+    heap[st + 3] = n.length;
+    heap[st + 4] = s.playing ? 1 : 0;
+    heap[st + 5] = 1;
+    heap[st + 6] = 0;
+    heap[st + 7] = ev[0]; heap[st + 8] = ev[1]; heap[st + 9] = ev[2]; heap[st + 10] = ev[3];
+    heap[st + 11] = 0; heap[st + 12] = 0; heap[st + 13] = 1; heap[st + 14] = 1;
+    for (let i = 0; i < 12; i++) heap[st + 15 + i] = pal[i];
+    heap[st + 27] = 2;
+    if (cr) { heap[st + 28] = cr[0]; heap[st + 29] = cr[1]; heap[st + 30] = cr[2]; heap[st + 31] = cr[3]; }
+    else { heap[st + 28] = 0; heap[st + 29] = 0; heap[st + 30] = 1; heap[st + 31] = 1; }
+    heap[st + 32] = s.reduceMotion ? 1 : 0;
+    heap[st + 33] = s.overlay ? 1 : 0;
+    heap[st + 34] = 0;
+    heap[st + 35] = n.number;
+    heap[st + 36] = n.count;
+    heap[st + 37] = n.albumTrack;
+    heap[st + 38] = n.year;
+    heap[st + 39] = this.seed;
+    M._stvis_web_set_frame_state(this.state, STATE_FLOATS);
+    M._stvis_web_push_pcm(this.pcm, WINDOW, 1, RATE, AHEAD, 1 / FPS, 1);
+  }
+
   /**
    * One frame at s.t seconds, s.pos of its track (s: the moment's { t, pos, playing, events, reduceMotion, overlay,
    * coverRect }) over track, mono PCM or null; as RGBA, or (look false) not read back, drawn only as far as later frames need.
    */
   async draw(s, track, look = true) {
     const { M, w, h, pitch, read, device } = this;
-    const end = Math.round(s.t * RATE) + AHEAD, win = new Float32Array(WINDOW), from = end - WINDOW;
-    if (track && s.playing) win.set(track.subarray(Math.max(0, from), Math.max(0, Math.min(end, track.length))), Math.max(0, -from));
-    M.HEAPF32.set(win, this.pcm >> 2);
-    this.sing(s.pos);
-    const n = this.now;
-    M.HEAPF32.set([s.t, 1 / FPS, s.pos, n.length, s.playing ? 1 : 0, 1, 0, ...s.events, 0, 0, 1, 1, ...this.palette,
-      2, ...(s.coverRect ?? [0, 0, 1, 1]), s.reduceMotion ? 1 : 0, s.overlay ? 1 : 0, 0, n.number, n.count, n.albumTrack, n.year, this.seed], this.state >> 2);
-    M._stvis_web_set_frame_state(this.state, STATE_FLOATS);
-    M._stvis_web_push_pcm(this.pcm, WINDOW, 1, RATE, AHEAD, 1 / FPS, 1);
+    this.pushFrameInput(s, track);
     this.beat[0]++;
     if (!look) {
       this.renderIdle();

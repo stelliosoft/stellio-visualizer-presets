@@ -18,8 +18,10 @@ const at = t => Math.round(t * FPS);
 
 // ---- sound ---------------------------------------------------------------------------------------------------------
 
+const REF_CACHE_SEC = 16; // covers default 14.5 s timeline + 1 s lookahead
+
 /** The engine's reference track (stvis_reference.c): 128 BPM; calm to 2.2 s, groove to 4.8, build to 5.6, drop to 8.4. */
-function referenceTrack(count) {
+function computeReferenceTrack(count) {
   const out = new Float32Array(count), { sin, exp, PI } = Math, beat = 60 / 128, eighth = beat / 2;
   const notes = [261.63, 329.63, 392, 523.25];
   let seed = 1;
@@ -41,30 +43,128 @@ function referenceTrack(count) {
   return out;
 }
 
+/** Reference track cached on disk (deterministic) so repeated previews skip 720k trig samples. */
+function referenceTrack(count) {
+  const file = path.join(CACHE, 'ref-track-v1.bin'), want = Math.max(count, REF_CACHE_SEC * RATE);
+  try {
+    const b = fs.readFileSync(file);
+    if (b.byteLength >= count * 4 && (b.byteLength & 3) === 0) {
+      return new Float32Array(b.buffer, b.byteOffset, count);
+    }
+  } catch { /* first run */ }
+  const full = computeReferenceTrack(want);
+  try { writeWhole(file, Buffer.from(full.buffer, full.byteOffset, full.byteLength)); } catch { /* ignore */ }
+  return count === want ? full : full.subarray(0, count);
+}
+
 /** x through a 4th-order low pass (high: high pass) at hz, forward and back, so no sound moves in time. */
 function filter(x, hz, high) {
   const w = 2 * Math.PI * hz / RATE, c = Math.cos(w), alpha = Math.sin(w) / Math.SQRT2, k = high ? -1 : 1;
   const b0 = (1 - k * c) / 2 / (1 + alpha), b1 = 2 * k * b0, a1 = -2 * c / (1 + alpha), a2 = (1 - alpha) / (1 + alpha);
+  const len = x.length;
+  let src = x, dst = new Float32Array(len);
   for (let pass = 0; pass < 4; pass++) {
-    const y = new Float32Array(x.length);
-    for (let n = 0; n < x.length; n++) y[n] = b0 * (x[n] + (x[n - 2] ?? 0)) + b1 * (x[n - 1] ?? 0) - a1 * (y[n - 1] ?? 0) - a2 * (y[n - 2] ?? 0);
-    x = y.reverse();
+    if (len > 0) dst[0] = b0 * src[0];
+    if (len > 1) dst[1] = b0 * src[1] + b1 * src[0] - a1 * dst[0];
+    for (let n = 2; n < len; n++) dst[n] = b0 * (src[n] + src[n - 2]) + b1 * src[n - 1] - a1 * dst[n - 1] - a2 * dst[n - 2];
+    dst.reverse();
+    const tmp = src;
+    src = dst;
+    dst = pass === 0 ? new Float32Array(len) : tmp;
   }
-  return x;
+  return src;
+}
+
+/** Cached loudest 2.8 s cut and low/mid/high filtered bands of the built-in reference track. */
+function referenceParts(track) {
+  const len = 2.8 * RATE, file = path.join(CACHE, 'ref-parts-v1.bin');
+  const expectedBytes = 4 + 4 * len * 4;
+  try {
+    const b = fs.readFileSync(file);
+    if (b.byteLength === expectedBytes) {
+      const from = b.readInt32LE(0);
+      const cut = new Float32Array(b.buffer, b.byteOffset + 4, len);
+      const low = new Float32Array(b.buffer, b.byteOffset + 4 + len * 4, len);
+      const mid = new Float32Array(b.buffer, b.byteOffset + 4 + 2 * len * 4, len);
+      const high = new Float32Array(b.buffer, b.byteOffset + 4 + 3 * len * 4, len);
+      return { from, cut, low, mid, high };
+    }
+  } catch { /* first run */ }
+  const res = computeParts(track, len);
+  try {
+    const out = Buffer.allocUnsafe(expectedBytes);
+    out.writeInt32LE(res.from, 0);
+    Buffer.from(res.cut.buffer, res.cut.byteOffset, len * 4).copy(out, 4);
+    Buffer.from(res.low.buffer, res.low.byteOffset, len * 4).copy(out, 4 + len * 4);
+    Buffer.from(res.mid.buffer, res.mid.byteOffset, len * 4).copy(out, 4 + 2 * len * 4);
+    Buffer.from(res.high.buffer, res.high.byteOffset, len * 4).copy(out, 4 + 3 * len * 4);
+    writeWhole(file, out);
+  } catch { /* ignore */ }
+  return res;
+}
+
+function sumSq(x, start = 0, end = x.length) {
+  let s = 0;
+  for (let i = start; i < end; i++) { const v = x[i]; s += v * v; }
+  return s;
+}
+
+function computeParts(track, len) {
+  // O(N) loudest 2.8 s window scan over 29 quarter-second starts via quarter-second energy blocks.
+  const q = RATE / 4, maxEnd = Math.min(track.length, 28 * q + len);
+  const prefix = new Float64Array(Math.ceil(maxEnd / q) + 1);
+  for (let b = 0; b * q < maxEnd; b++) prefix[b + 1] = prefix[b] + sumSq(track, b * q, Math.min((b + 1) * q, maxEnd));
+  const winBlocks = Math.floor(len / q), rem = len - winBlocks * q;
+  let from = 0, best = -1;
+  for (let i = 0; i < 29; i++) {
+    const st = i * q, en = Math.min(st + len, track.length);
+    const e = en === st + len && rem === 0 ? prefix[i + winBlocks] - prefix[i] : sumSq(track, st, en);
+    if (e > best) { best = e; from = st; }
+  }
+  const cut = track.slice(from, from + len), low = filter(cut, 250), high = filter(cut, 4000, true), mid = new Float32Array(cut.length);
+  for (let i = 0; i < cut.length; i++) mid[i] = cut[i] - low[i] - high[i];
+  return { from, cut, low, mid, high };
+}
+
+const FFT_N = 2048;
+let fftTables = null;
+function getFftTables() {
+  if (fftTables) return fftTables;
+  const hann = new Float32Array(FFT_N), bitrev = new Uint16Array(FFT_N);
+  for (let i = 0, j = 0; i < FFT_N; i++) {
+    hann[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / FFT_N);
+    bitrev[i] = j;
+    for (let m = FFT_N >> 1; (j ^= m) < m && m; m >>= 1);
+  }
+  const stages = [];
+  for (let len = 2; len <= FFT_N; len <<= 1) {
+    const half = len >> 1, cos = new Float32Array(half), sin = new Float32Array(half);
+    for (let k = 0; k < half; k++) { const a = -2 * Math.PI * k / len; cos[k] = Math.cos(a); sin[k] = Math.sin(a); }
+    stages.push({ len, half, cos, sin });
+  }
+  const binLo = new Uint16Array(64), binHi = new Uint16Array(64);
+  for (let b = 0; b < 64; b++) {
+    const lo = 20 * 1000 ** (b / 64), hi = 20 * 1000 ** ((b + 1) / 64);
+    binLo[b] = Math.max(1, Math.floor(lo * FFT_N / RATE));
+    binHi[b] = Math.min(FFT_N / 2 - 1, Math.ceil(hi * FFT_N / RATE));
+  }
+  return (fftTables = { hann, bitrev, stages, binLo, binHi, re: new Float32Array(FFT_N), im: new Float32Array(FFT_N) });
 }
 
 /** Magnitudes of 64 log bands, 20 Hz to 20 kHz, of the 2048 samples ending at sample `end`. */
 function spectrum(track, end) {
-  const N = 2048, re = new Float32Array(N), im = new Float32Array(N);
-  for (let i = 0, j = 0; i < N; i++) {
-    re[j] = (track[end - N + i] ?? 0) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
-    for (let m = N >> 1; (j ^= m) < m && m; m >>= 1);
+  const { hann, bitrev, stages, binLo, binHi, re, im } = getFftTables(), base = end - FFT_N, lenT = track.length;
+  im.fill(0);
+  for (let i = 0; i < FFT_N; i++) {
+    const idx = base + i;
+    re[bitrev[i]] = (idx >= 0 && idx < lenT ? track[idx] : 0) * hann[i];
   }
-  for (let len = 2; len <= N; len <<= 1) {
-    for (let k = 0; k < len / 2; k++) {
-      const a = -2 * Math.PI * k / len, c = Math.cos(a), s = Math.sin(a);
-      for (let i = k; i < N; i += len) {
-        const j = i + len / 2, x = re[j] * c - im[j] * s, y = re[j] * s + im[j] * c;
+  for (let s = 0; s < stages.length; s++) {
+    const { len, half, cos, sin } = stages[s];
+    for (let k = 0; k < half; k++) {
+      const c = cos[k], sn = sin[k];
+      for (let i = k; i < FFT_N; i += len) {
+        const j = i + half, rj = re[j], ij = im[j], x = rj * c - ij * sn, y = rj * sn + ij * c;
         re[j] = re[i] - x;
         im[j] = im[i] - y;
         re[i] += x;
@@ -72,12 +172,40 @@ function spectrum(track, end) {
       }
     }
   }
-  return Float32Array.from({ length: 64 }, (_, b) => {
-    const lo = 20 * 1000 ** (b / 64), hi = 20 * 1000 ** ((b + 1) / 64);
-    let m = 0;
-    for (let i = Math.max(1, Math.floor(lo * N / RATE)); i <= Math.ceil(hi * N / RATE) && i < N / 2; i++) m = Math.max(m, Math.hypot(re[i], im[i]));
-    return Math.min(1, m / N * 4) ** 0.4;
-  });
+  const out = new Float32Array(64);
+  for (let b = 0; b < 64; b++) {
+    let m2 = 0;
+    for (let i = binLo[b], hi = binHi[b]; i <= hi; i++) {
+      const v2 = re[i] * re[i] + im[i] * im[i];
+      if (v2 > m2) m2 = v2;
+    }
+    out[b] = Math.min(1, Math.sqrt(m2) / FFT_N * 4) ** 0.4;
+  }
+  return out;
+}
+
+/** Cached 60 fps spectrum rows for the built-in reference track (30 fps uses every 2nd row). */
+function referenceSpectra(track, count, fps) {
+  const stride = fps === 30 ? 2 : fps === 60 ? 1 : 0;
+  if (!stride) return Array.from({ length: count }, (_, f) => spectrum(track, Math.round((f / fps) * RATE) + 1024));
+  const need60 = (count - 1) * stride + 1, cacheCount = Math.max(need60, REF_CACHE_SEC * 60 + 1);
+  const file = path.join(CACHE, 'ref-spec60-v1.bin');
+  let flat = null;
+  try {
+    const b = fs.readFileSync(file);
+    if (b.byteLength >= need60 * 64 * 4 && (b.byteLength & 255) === 0) {
+      flat = new Float32Array(b.buffer, b.byteOffset, b.byteLength >> 2);
+    }
+  } catch { /* first run */ }
+  if (!flat) {
+    const fullTrack = track.length >= cacheCount * 800 + 1024 ? track : referenceTrack(Math.ceil((cacheCount / 60 + 0.1) * RATE));
+    flat = new Float32Array(cacheCount * 64);
+    for (let f = 0; f < cacheCount; f++) flat.set(spectrum(fullTrack, Math.round((f / 60) * RATE) + 1024), f * 64);
+    try { writeWhole(file, Buffer.from(flat.buffer, flat.byteOffset, flat.byteLength)); } catch { /* ignore */ }
+  }
+  const rows = new Array(count);
+  for (let f = 0; f < count; f++) { const off = f * stride * 64; rows[f] = flat.subarray(off, off + 64); }
+  return rows;
 }
 
 /** Times where the low end jumps: the beats a viewer expects to see. */
@@ -90,13 +218,16 @@ function beats(rows) {
   return out.map(f => f - 3);
 }
 
-function findFfmpeg() {
+let ffmpegChecked = false, ffmpegBin = null;
+function getFfmpeg() {
+  if (ffmpegChecked) return ffmpegBin;
+  ffmpegChecked = true;
   const own = (() => { try { return createRequire(path.join(process.cwd(), 'x.js'))('ffmpeg-static'); } catch { return null; } })();
-  return ['ffmpeg', own].find(f => f && !spawnSync(f, ['-version']).error);
+  return (ffmpegBin = ['ffmpeg', own].find(f => f && !spawnSync(f, ['-version']).error) ?? null);
 }
 
-const ffmpeg = findFfmpeg();
 function decode(args, what) {
+  const ffmpeg = getFfmpeg();
   if (!ffmpeg) throw new Error(`${what} needs ffmpeg (on the PATH, or npm install ffmpeg-static)`);
   const r = spawnSync(ffmpeg, ['-v', 'error', ...args], { maxBuffer: 1 << 30, timeout: 120e3 });
   if (r.error?.code === 'ETIMEDOUT') throw new Error(`${what}: ffmpeg did not finish reading it in 2 min: is the file whole?`);
@@ -153,6 +284,8 @@ const COVERS = { // sky top, sky bottom, sun, near hills
   light: [[250, 250, 252], [255, 236, 225], [255, 255, 255], [225, 228, 240]],
 };
 
+const coverMemo = new Map();
+
 /** A simple landscape in the named colours, or a picture file cropped to a square. */
 function readCover(name) {
   if (name === 'none') return null;
@@ -161,18 +294,39 @@ function readCover(name) {
     return { w: n, h: n, rgba: decode(['-i', name, '-vf', `scale=${n}:${n}:force_original_aspect_ratio=increase,crop=${n}:${n}`, '-frames:v', '1',
       '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], '--cover') };
   }
+  const hit = coverMemo.get(name);
+  if (hit) return hit;
   const [top, low, sun, hill] = COVERS[name], rgba = new Uint8Array(n * n * 4);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const u = x / n, v = y / n, d = Math.hypot(u - 0.68, v - 0.36);
-    const ridge = 0.66 + 0.06 * Math.sin(u * 7) + 0.03 * Math.sin(u * 19 + 1), far = 0.55 + 0.05 * Math.sin(u * 5 + 2);
-    const s = Math.min(1, Math.max(0, (0.13 - d) * 60)) + 0.35 * Math.exp(-d * 5), f = v > ridge ? 1 : v > far ? 0.55 : 0;
-    for (let c = 0; c < 3; c++) {
-      const sky = top[c] + (low[c] - top[c]) * Math.min(1, v * 1.5), lit = sky + (sun[c] - sky) * Math.min(1, s);
-      rgba[(y * n + x) * 4 + c] = lit + (hill[c] - lit) * f;
-    }
-    rgba[(y * n + x) * 4 + 3] = 255;
+  const ridge = new Float64Array(n), far = new Float64Array(n), dx2 = new Float64Array(n);
+  for (let x = 0; x < n; x++) {
+    const u = x / n, dx = u - 0.68;
+    ridge[x] = 0.66 + 0.06 * Math.sin(u * 7) + 0.03 * Math.sin(u * 19 + 1);
+    far[x] = 0.55 + 0.05 * Math.sin(u * 5 + 2);
+    dx2[x] = dx * dx;
   }
-  return { w: n, h: n, rgba };
+  const t0 = top[0], t1 = top[1], t2 = top[2], d0 = low[0] - t0, d1 = low[1] - t1, d2 = low[2] - t2;
+  const s0 = sun[0], s1 = sun[1], s2 = sun[2], h0 = hill[0], h1 = hill[1], h2 = hill[2];
+  for (let y = 0; y < n; y++) {
+    const v = y / n, dy = v - 0.36, dy2 = dy * dy, kv = v * 1.5 < 1 ? v * 1.5 : 1;
+    const sky0 = t0 + d0 * kv, sky1 = t1 + d1 * kv, sky2 = t2 + d2 * kv;
+    const ds0 = s0 - sky0, ds1 = s1 - sky1, ds2 = s2 - sky2;
+    let o = y * n * 4;
+    for (let x = 0; x < n; x++, o += 4) {
+      const d = Math.sqrt(dx2[x] + dy2);
+      const sd = (0.13 - d) * 60;
+      let s = (sd > 0 ? (sd < 1 ? sd : 1) : 0) + 0.35 * Math.exp(-d * 5);
+      if (s > 1) s = 1;
+      const f = v > ridge[x] ? 1 : v > far[x] ? 0.55 : 0;
+      const lit0 = sky0 + ds0 * s, lit1 = sky1 + ds1 * s, lit2 = sky2 + ds2 * s;
+      rgba[o] = lit0 + (h0 - lit0) * f;
+      rgba[o + 1] = lit1 + (h1 - lit1) * f;
+      rgba[o + 2] = lit2 + (h2 - lit2) * f;
+      rgba[o + 3] = 255;
+    }
+  }
+  const out = { w: n, h: n, rgba };
+  coverMemo.set(name, out);
+  return out;
 }
 
 /** The cover's place on the sample screen: x, y, side. */
@@ -310,7 +464,10 @@ export async function preview(stvis, out, o) {
     if (!o.times.length) o.times = [0.02, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 0.99].map(k => Math.floor(k * length));
     if (o.times.some(t => t >= length)) throw new Error(`--at: this song ends at ${Math.floor(length)} s`);
   }
-  const rows = Array.from({ length: o.song ? at(Math.max(...o.times)) + 1 : at(till) + 1 }, (_, f) => spectrum(track, Math.round((f / FPS) * RATE) + 1024)); // before the engine: its watchdog counts frames
+  const rowCount = o.song ? at(Math.max(...o.times)) + 1 : at(till) + 1;
+  const rows = !o.audio && !o.song
+    ? referenceSpectra(track, rowCount, FPS)
+    : Array.from({ length: rowCount }, (_, f) => spectrum(track, Math.round((f / FPS) * RATE) + 1024)); // before the engine: its watchdog counts frames
   const cover = readCover(o.cover ?? 'color'), e = await Engine.open(stvis, o), lines = [], whole = [];
   e.passes = o.passes;
   e.tier = o.tier;
@@ -335,13 +492,14 @@ export async function preview(stvis, out, o) {
   // What each part of the spectrum does: the same 2.5 s of the track, then without it (half size: only compared)
   if (!o.times && !o.fast) {
     e.size(o.width >> 1, o.height >> 1);
-    const len = 2.8 * RATE, loud = x => x.reduce((n, v) => n + v * v, 0), starts = Array.from({ length: 29 }, (_, i) => i * RATE / 4);
-    const from = starts.reduce((a, b) => (loud(track.subarray(b, b + len)) > loud(track.subarray(a, a + len)) ? b : a));
-    const cut = track.slice(from, from + len), low = filter(cut, 250), high = filter(cut, 4000, true), mid = cut.map((v, i) => v - low[i] - high[i]);
-    if (!loud(cut)) throw new Error('this stretch of the track is silent');
+    const len = 2.8 * RATE;
+    const { from, cut, low, mid, high } = !o.audio ? referenceParts(track) : computeParts(track, len);
+    const all = sumSq(cut);
+    if (!all) throw new Error('this stretch of the track is silent');
+    const sub = (a, b) => { const out = new Float32Array(a.length); for (let i = 0; i < a.length; i++) out[i] = a[i] - b[i]; return out; };
     const runs = [], still = [], half = over && playerScreen(e.w, e.h, light, cover);
     // the first run only warms up: it differs a little from every later one
-    for (const t of [cut, cut, null, cut.map((v, i) => v - low[i]), cut.map((v, i) => v - mid[i]), cut.map((v, i) => v - high[i])]) {
+    for (const t of [cut, cut, null, sub(cut, low), sub(cut, mid), sub(cut, high)]) {
       const frames = [];
       await begin();
       for (let f = 0; f < 2.5 * FPS; f++) {
@@ -355,8 +513,8 @@ export async function preview(stvis, out, o) {
       runs.push(frames);
     }
     const [, full, ...less] = runs, maps = less.slice(1).map(x => where(full, x));
-    const loss = less.map(x => mean(full.map((s, f) => compare(s, x[f]))).change), all = loud(cut);
-    const part = [low, mid, high].map((x, i) => (loud(x) < all * 1e-4 ? 'not in this track' : loss[i + 1].toFixed(1)));
+    const loss = less.map(x => mean(full.map((s, f) => compare(s, x[f]))).change);
+    const part = [low, mid, high].map((x, i) => (sumSq(x) < all * 1e-4 ? 'not in this track' : loss[i + 1].toFixed(1)));
     alone = median(still.slice(FPS / 2, -17).map((_, f) => most(still, f + FPS / 2).change));
     lines.push(`with no sound, in 1 s: ${effect(compare(still[FPS], still[2 * FPS]))}`);
     lines.push(`what the sound changes (of 100, by areas, not fine detail; ${(from / RATE).toFixed(1)} to ${(from / RATE + 2.5).toFixed(1)} s): all of it ${loss[0].toFixed(1)}; the bass (under 250 Hz) ${part[0]}, the mids ${part[1]}, the highs (over 4 kHz) ${part[2]}`);
@@ -379,7 +537,7 @@ export async function preview(stvis, out, o) {
   // pause and resume, frame by frame where it matters: the last playing frame, into the pause, the first frames back
   const turns = o.times ? [] : [['playing', at(PAUSE) - 1], ...[0.2, 0.5, 1, 2].filter(d => PAUSE + d < PLAY).map((d, i) => [`${i ? '' : 'pause '}+${d}s`, at(PAUSE + d)]),
     ['resume', at(PLAY)], ['+0.5s', at(PLAY + 0.5)]];
-  const clip = !o.times && o.clip && ffmpeg ? startClip(`${out}_clip.mp4`, track, o) : null;
+  const clip = !o.times && o.clip && getFfmpeg() ? startClip(`${out}_clip.mp4`, track, o) : null;
   const thumbs = new Map(), frames = [], change = [], bare = [], own = [], wholes = [];
   let last4, screen = over && playerScreen(o.width, o.height, light, cover), trail = null;
   await begin();
@@ -450,7 +608,7 @@ export async function preview(stvis, out, o) {
   let before = null;
   if (!o.times) {
     try { before = JSON.parse(fs.readFileSync(memo, 'utf8')); } catch { /* the first run */ }
-    const hash = crypto.createHash('sha1').update(fs.readFileSync(stvis)).digest('hex');
+    const hash = crypto.createHash('sha1').update(e.zip).digest('hex');
     const now = { hash, thumbs: tops.map(t => thumbs.get(at(t))).map(t => ({ ...t, rgb: t.rgb.toString('base64') })) };
     const last = !before ? null : before.hash === hash ? before.last : { thumbs: before.thumbs }; // run again unchanged: still the edit before
     fs.writeFileSync(memo, JSON.stringify({ ...now, last }));
@@ -513,7 +671,7 @@ function startClip(file, track, o) {
   const sound = path.join(os.tmpdir(), `stvis_${process.pid}.f32`), heard = track.slice(0, END * RATE);
   heard.fill(0, PAUSE * RATE, PLAY * RATE);
   fs.writeFileSync(sound, Buffer.from(heard.buffer));
-  const p = spawn(ffmpeg, ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${o.width}x${o.height}`, '-r', String(FPS), '-i', '-',
+  const p = spawn(getFfmpeg(), ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${o.width}x${o.height}`, '-r', String(FPS), '-i', '-',
     '-f', 'f32le', '-ar', String(RATE), '-ac', '1', '-i', sound, '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264', '-preset', 'veryfast',
     '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', file], { stdio: ['pipe', 'inherit', 'inherit'] });
   p.stdin.on('error', () => { p.failed = true; });

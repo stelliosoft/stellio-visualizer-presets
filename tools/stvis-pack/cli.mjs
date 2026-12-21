@@ -171,15 +171,20 @@ async function build(o) {
   for (const d of r.warnings) console.error(formatDiagnostic(d));
   const out = path.resolve(o.output ?? `${r.manifest.id}.stvis`);
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(out, r.zip);
+  let zip = r.zip;
+  fs.writeFileSync(out, zip);
   if (o.verify) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stvis_verify_'));
     const preview = path.join(tmp, 'preview.webp');
     await runVerify(out, o, preview);
-    if (fs.existsSync(preview) && !r.stage['preview.webp']) fs.writeFileSync(out, zipStage({ ...r.stage, 'preview.webp': new Uint8Array(fs.readFileSync(preview)) }));
+    if (fs.existsSync(preview) && !r.stage['preview.webp']) {
+      zip = zipStage({ ...r.stage, 'preview.webp': new Uint8Array(fs.readFileSync(preview)) });
+      fs.writeFileSync(out, zip);
+    }
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  console.log(`Packed ${out} (${fs.statSync(out).size} bytes) in ${Math.round(performance.now() - t0)} ms`);
+  console.log(`Packed ${out} (${zip.length} bytes) in ${Math.round(performance.now() - t0)} ms`);
+  return { zip, manifest: r.manifest };
 }
 
 /** Each build's outcome goes to this terminal and to the page. */
@@ -211,11 +216,15 @@ async function runPreview(o) {
   if (o.output && inside(path.resolve(o.output))) usage('-o is inside the preset, which packs every picture in it: choose another folder');
   const out = path.resolve(o.output ?? (inside(path.resolve(name)) ? path.join(src, '.stvis', name) : name)), stvis = isDir ? `${out}.stvis` : src;
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  if (isDir) await build({ ...o, output: stvis });
-  let manifest;
-  try {
-    manifest = JSON.parse(new TextDecoder().decode(unzipSync(new Uint8Array(fs.readFileSync(stvis)))['manifest.json']));
-  } catch (e) { usage(`${src} is no preset folder or .stvis file (${e.message})`); }
+  let manifest, zip;
+  if (isDir) {
+    ({ zip, manifest } = await build({ ...o, output: stvis }));
+  } else {
+    try {
+      zip = new Uint8Array(fs.readFileSync(stvis));
+      manifest = JSON.parse(new TextDecoder().decode(unzipSync(zip, { filter: f => f.name === 'manifest.json' })['manifest.json']));
+    } catch (e) { usage(`${src} is no preset folder or .stvis file (${e.message})`); }
+  }
   const slots = Object.create(null); // a colour takes three, each other param one
   let next = 0;
   for (const [id, p] of Object.entries(manifest.params ?? {})) { slots[id] = { at: next, color: p?.type === 'color' }; next += p?.type === 'color' ? 3 : 1; }
@@ -239,7 +248,7 @@ async function runPreview(o) {
   if (o.song && (o.start || o.clip)) usage('--song plays the whole song and writes stills: no --start, no --clip');
   let r;
   try {
-    r = await (await import('./preview.mjs')).preview(stvis, out, { ...o, set, times: times ?? (o.song ? [] : null), transparent: manifest.transparent, src: path.resolve(o._[1]), passes: manifest.passes.map(p => p.id) });
+    r = await (await import('./preview.mjs')).preview(stvis, out, { ...o, set, times: times ?? (o.song ? [] : null), transparent: manifest.transparent, src: path.resolve(o._[1]), passes: manifest.passes.map(p => p.id), zip, manifest });
   } catch (e) {
     console.error(`ERROR [${e.code ?? 'E_INTERNAL'}] ${e.message}`);
     if (e.code === 'E_SHADER_COMPILE') for (const d of await wgslDiagnostics(unzipSync(new Uint8Array(fs.readFileSync(stvis))))) console.error(formatDiagnostic(d));
