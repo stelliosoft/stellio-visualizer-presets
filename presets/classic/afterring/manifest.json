@@ -1,0 +1,23 @@
+{
+  "format":"stvis/1", "id":"afterring", "name":"Afterring", "author":"Stellio", "version":"1.0.0",
+  "inputs":["spectrum"],
+  "params":{
+    "lift":{"type":"float","default":1,"min":0,"max":2,"label":"Peak height"},
+    "light":{"type":"float","default":1,"min":0.2,"max":2,"label":"Glow"}
+  },
+  "targets":{
+    "waves":{"width":256,"height":101,"format":"rgba32f","feedback":true,"filter":"nearest"},
+    "lightfield":{"scale":1,"format":"rgba16f"},
+    "down":{"scale":0.25,"format":"rgba16f"},
+    "halo":{"scale":0.25,"format":"rgba16f"},
+    "glow":{"scale":0.25,"format":"rgba16f"}
+  },
+  "passes":[
+    {"id":"waves","geometry":"fullscreen","shader":"waves","target":"waves","reads":["waves:prev","audio"]},
+    {"id":"rings","geometry":"instanced_quad","instances":25600,"shader":"rings","blend":"additive","target":"lightfield","reads":["waves"]},
+    {"id":"down","geometry":"fullscreen","shader":"down","target":"down","reads":["lightfield"]},
+    {"id":"halo","geometry":"fullscreen","shader":"halo","target":"halo","reads":["down"]},
+    {"id":"glow","geometry":"fullscreen","shader":"glow","target":"glow","reads":["halo"]},
+    {"id":"main","geometry":"fullscreen","shader":"main","target":"screen","reads":["lightfield","glow"]}
+  ]
+}
