@@ -19,8 +19,10 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -yq mesa-vulkan-drivers
       - run: npm install github:${{ github.repository }}#${{ github.sha }}
-      - run: curl -fsSL https://stellio.ru/visualizer/studio/skill/stvis-preset.zip -o skill.zip && (unzip -q skill.zip || 7z x -y skill.zip)
-      - run: npx stvis-pack preview "$(dirname "$(find . -path ./node_modules -prune -o -path '*examples/glow/manifest.json' -print)")" -o glow
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+      - run: npx stvis-pack preview repo/skill/stvis-preset/examples/glow -o glow
       - uses: actions/upload-artifact@v4
         with:
           name: sheet-${{ matrix.os }}

@@ -1,0 +1,17 @@
+{
+  "format": "stvis/1",
+  "id": "states",
+  "name": "States",
+  "author": "Stellio",
+  "version": "1.0.0",
+  "inputs": ["spectrum", "cover", "palette"],
+  "targets": {
+    "state": { "format": "rgba32f", "width": 2, "height": 1, "feedback": true, "filter": "nearest" }
+  },
+  "passes": [
+    { "id": "state", "geometry": "fullscreen", "shader": "state", "target": "state", "reads": ["state:prev", "audio"] },
+    { "id": "ground", "geometry": "fullscreen", "shader": "ground", "target": "screen", "reads": ["state"] },
+    { "id": "tiles", "geometry": "instanced_quad", "shader": "tile", "instances": 9216, "blend": "alpha", "clear": false,
+      "target": "screen", "reads": ["state", "cover"] }
+  ]
+}

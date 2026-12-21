@@ -1,0 +1,18 @@
+{
+  "format": "stvis/1",
+  "id": "sparks",
+  "name": "Sparks",
+  "author": "Stellio",
+  "version": "1.0.0",
+  "transparent": true,
+  "inputs": ["spectrum", "palette"],
+  "targets": {
+    "state": { "format": "rgba32f", "width": 1, "height": 1, "feedback": true, "filter": "nearest" }
+  },
+  "passes": [
+    { "id": "state", "geometry": "fullscreen", "shader": "state", "target": "state", "reads": ["state:prev", "audio"] },
+    { "id": "ground", "geometry": "fullscreen", "shader": "ground", "target": "screen", "reads": [] },
+    { "id": "sparks", "geometry": "instanced_quad", "shader": "spark", "instances": 240, "blend": "alpha", "clear": false,
+      "target": "screen", "reads": ["state"] }
+  ]
+}

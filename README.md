@@ -11,7 +11,7 @@ Music visualizers for the [Stellio](https://stellio.ru) player: the source of ev
 You need [Node](https://nodejs.org) 20 or newer, on macOS, Linux or Windows. In the folder that holds your preset:
 
 ```sh
-npm install "https://stellio.ru/visualizer/studio/stvis-pack.tgz"
+npm install "https://github.com/stelliosoft/stellio-visualizer-presets/releases/latest/download/stvis-pack.tgz"
 ```
 
 Then run it with `npx stvis-pack`. `npx stvis-pack --help` lists every option.
@@ -73,7 +73,7 @@ my_preset/
 ## Making a preset
 
 - **[Studio](https://stellio.ru/visualizer/studio/)**: make and edit presets in your browser, with live preview. Open any preset, start from a template, or download the folder to keep working with `stvis-pack`.
-- **[Agent skill](https://stellio.ru/visualizer/studio/skill/stvis-preset.zip)**: give it to your AI coding agent and ask for the visualizer you want.
+- **[Agent skill](https://github.com/stelliosoft/stellio-visualizer-presets/releases/latest/download/stvis-preset.zip)**: give it to your AI coding agent and ask for the visualizer you want. Its source: [`skill/stvis-preset/`](skill/stvis-preset/).
 - **[Format reference](https://stellio.ru/visualizer)**: every manifest field, shader input and limit.
 
 ## How presets get into Stellio
@@ -85,4 +85,6 @@ my_preset/
 ## This repository
 
 - `presets/<pack>/<preset>/`: the official presets, one folder each. Copy one to start your own.
+- `skill/stvis-preset/`: the agent skill's source.
+- The tool and the skill download from [GitHub releases](https://github.com/stelliosoft/stellio-visualizer-presets/releases); `tools/release.sh` makes one.
 - `tools/stvis-pack/`: the tool's source. `npm test` packs every preset and checks the output against `tools/stvis-pack/test/expected.json`; after an intended change, run `UPDATE_EXPECTED=1 npm test`.

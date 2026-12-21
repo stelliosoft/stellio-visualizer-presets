@@ -1,0 +1,14 @@
+{
+  "format": "stvis/1",
+  "id": "vine",
+  "name": "Vine",
+  "author": "Stellio",
+  "version": "1.0.0",
+  "inputs": ["spectrum", "palette"],
+  "wasm": { "path": "update.wasm", "max_vertices": 800, "max_indices": 2394, "max_instances": 64 },
+  "passes": [
+    { "id": "ground", "geometry": "fullscreen", "shader": "ground", "target": "screen", "reads": [] },
+    { "id": "stem", "geometry": "mesh", "shader": "stem", "target": "screen", "blend": "alpha", "clear": false, "reads": [] },
+    { "id": "leaves", "geometry": "instanced_quad", "shader": "leaf", "target": "screen", "blend": "alpha", "clear": false, "reads": [] }
+  ]
+}

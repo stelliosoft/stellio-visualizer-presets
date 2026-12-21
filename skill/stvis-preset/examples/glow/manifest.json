@@ -1,0 +1,20 @@
+{
+  "format": "stvis/1",
+  "id": "glow",
+  "name": "Glow",
+  "author": "Stellio",
+  "version": "1.0.0",
+  "inputs": ["spectrum", "palette"],
+  "params": {
+    "strength": { "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Movement" }
+  },
+  "targets": {
+    "state": { "format": "rgba32f", "width": 12, "height": 1, "feedback": true, "filter": "nearest" },
+    "scene": { "format": "rgba8", "scale": 0.25 }
+  },
+  "passes": [
+    { "id": "state", "geometry": "fullscreen", "shader": "state", "target": "state", "reads": ["state:prev", "audio"] },
+    { "id": "scene", "geometry": "fullscreen", "shader": "scene", "target": "scene", "reads": ["state"] },
+    { "id": "main", "geometry": "fullscreen", "shader": "main", "target": "screen", "reads": ["scene"] }
+  ]
+}
