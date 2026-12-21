@@ -5,6 +5,7 @@
 //                    [--sheet out.png] [--mp4 out.mp4] [--headless path]]
 //   stvis-pack preview <preset_dir | preset.stvis> [-o prefix] ...   (preview.mjs: stills, what moved, what the music does)
 //   stvis-pack verify <preset.stvis> [--preview out.webp] [--sheet out.png] [--mp4 out.mp4] [--frames 600] ...
+//   stvis-pack share <preset_dir | preset.stvis> [--title T] [--author A]   (share.mjs: a stellio.ru link, 14 days)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,14 +30,18 @@ const USAGE = `usage:
                    --cover <file | color | dark | light | none> --set param=value (repeat) --tier 0..3
                    --over <dark | light | none> (a transparent preset's screen) --reduce-motion --width W --height H
   stvis-pack verify <preset.stvis> [--preview out.webp] [--sheet out.png] [--mp4 out.mp4] [--frames N]
-                    [--width W] [--height H] [--headless path]`;
+                    [--width W] [--height H] [--headless path]
+  stvis-pack share <preset_dir | preset.stvis> [--title T] [--author A]
+                   packs if needed and publishes it on stellio.ru, as the Studio's Publish does; prints the link
+                   (anyone opens it, Stellio imports it) and when it expires. Title and author: the manifest's by default`;
 
 function parseArgs(argv) {
   const opts = { _: [], frames: argv[0] === 'preview' ? 8 : 600, width: 540, height: 960 };
   const valued = { '-o': 'output', '--output': 'output', '--frames': 'frames', '--width': 'width', '--height': 'height',
     '--sheet': 'sheet', '--mp4': 'mp4', '--headless': 'headless', '--preview': 'preview', '--audio': 'audio', '--start': 'start', '--cover': 'cover', '--lyrics': 'lyrics',
     '--engine': 'engine', '--port': 'port',
-    '--at': 'at', '--from': 'from', '--to': 'to', '--tier': 'tier', '--over': 'over', '--pause': 'pause', '--play': 'play' };
+    '--at': 'at', '--from': 'from', '--to': 'to', '--tier': 'tier', '--over': 'over', '--pause': 'pause', '--play': 'play',
+    '--title': 'title', '--author': 'author' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a in valued) {
@@ -231,8 +236,29 @@ async function runPreview(o) {
   process.exit(0); // Dawn keeps the event loop alive
 }
 
+async function runShare(o) {
+  const src = path.resolve(o._[1] ?? usage('share needs a preset folder or a .stvis file'));
+  const isDir = fs.statSync(src, { throwIfNoEntry: false })?.isDirectory();
+  if (!isDir && !fs.existsSync(src)) usage(`${src}: no such folder or file`);
+  const tmp = isDir && fs.mkdtempSync(path.join(os.tmpdir(), 'stvis_share_')), stvis = isDir ? path.join(tmp, 'preset.stvis') : src;
+  let j;
+  try {
+    if (isDir) await build({ ...o, output: stvis });
+    j = await (await import('./share.mjs')).share(new Uint8Array(fs.readFileSync(stvis)), { title: o.title, author: o.author });
+  } catch (e) {
+    console.error(`ERROR [E_SHARE] ${e.message}`);
+    process.exitCode = 1;
+    return;
+  } finally {
+    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  console.log(`Shared "${j.name}": ${j.url}`);
+  console.log(`Expires ${j.expires_at.slice(0, 10)} (in ${j.ttl_days} days); the same pack again keeps this link. Opens Stellio to import it: ${j.deep_link}`);
+}
+
 const o = parseArgs(process.argv.slice(2));
 if (o._[0] === 'build') await build(o);
+else if (o._[0] === 'share') await runShare(o);
 else if (o._[0] === 'live') await runLive(o);
 else if (o._[0] === 'preview') await runPreview(o);
 else if (o._[0] === 'verify') {

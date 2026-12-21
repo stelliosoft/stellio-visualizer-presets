@@ -58,6 +58,7 @@ npm install https://stellio.ru/visualizer/studio/stvis-pack.tgz
 npx stvis-pack preview my_preset              # packs, then looks: about 6 s
 npx stvis-pack live my_preset                 # the Studio in your browser, showing each save
 npx stvis-pack build my_preset -o my.stvis    # packs only
+npx stvis-pack share my_preset                # publishes it: a stellio.ru/v/… link for 14 days
 ```
 
 `preview` draws the preset with the Browser Studio's engine, off screen. It plays 10 s of music, a pause and a new track, prints what the picture does (what the bass, the mids and the highs each change, each beat, the pause, the new cover, jumps, flashes, brightness, text contrast) and writes `<prefix>_sheet.png`: stills, one beat frame by frame, what moved, the spectrum under it, and the same moments before your last edit. `--clip` adds a video with sound (needs ffmpeg). `npx stvis-pack` lists the rest: your own song and cover, chosen moments, a parameter's value, quality tiers, reduced motion. The engine is fetched from stellio.ru and kept in `~/.cache/stvis-pack`; nothing of yours is sent.
