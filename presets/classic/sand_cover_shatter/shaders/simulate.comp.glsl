@@ -136,7 +136,7 @@ void main() {
         vec2 dir = dist > 1e-4 ? away / dist : vec2(0.0, 1.0);
         float ang = (r2.x - 0.5) * 1.3;
         dir = vec2(dir.x * cos(ang) - dir.y * sin(ang), dir.x * sin(ang) + dir.y * cos(ang));
-        float sp = f.strength * (0.6 + 1.6 * r2.y) * (1.3 - 0.6 * min(dist * 1.4, 1.0));
+        float sp = 0.2 * f.strength * (0.6 + 1.6 * r2.y) * (1.3 - 0.6 * min(dist * 1.4, 1.0));   // a small burst
         dir = normalize(dir + vec2(0.0, 0.5));
         // a grain already off its cell (still gathering) goes on from where it is
         bool off = g.c.z > 0.5;

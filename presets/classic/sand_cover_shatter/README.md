@@ -1,9 +1,9 @@
 # Sand Cover Shatter
 
 The album cover, drawn exactly where the player shows it (`u_cover_rect`), and 262,144 grains of sand in the cover's
-own colours. Paused, the cover is whole and still. Play shatters it, once: the sand is thrown out from a random
-epicentre, falls under gravity into a heap on the cover's bottom edge, drifts with the wind and swirls with the mids,
-then pours back bottom-up into the cover's shape. While the music plays the cover stays made of sand and every grain
+own colours. Paused, the cover is whole and still. Play shatters it, once and briefly: a small burst of sand from a
+random epicentre, drifting with the wind and swirling with the mids, that pours back bottom-up into the cover's shape
+within a second. While the music plays the cover stays made of sand and every grain
 moves by its own part of the spectrum, nothing moves the whole cover at once: the lows push out the sand at the bottom,
 the mids stir broad eddies through the middle, the highs make the top hop, and a level heard at the centre travels out
 to the rim. There is no beat input. A pause gathers the sand home (the sand breathes out and
@@ -45,7 +45,7 @@ through `field`.
 
 | param | default | what |
 |---|---|---|
-| Shatter force | 1.0 | how far the play shatter throws the sand |
+| Shatter force | 1.0 | how far the play shatter's burst throws the sand |
 | Sand motion | 1.0 | how far the sand cover moves with the music |
 | Wind | 1.0 | drift of flying sand and dust |
 | Glints | 1.0 | how many grains catch the light |

@@ -17,7 +17,7 @@ const uint G = 512u;
 const uint N = 262144u;
 const float GF = 512.0;
 const float NF = 262144.0;
-const float D_RETURN = 1.15;    // seconds a grain of a big shatter takes to fly home
+const float D_RETURN = 0.55;    // seconds a grain of the play shatter takes to fly home
 const float PI = 3.14159265;
 const int BANDS = 48;             // 35 Hz .. 11 kHz, low to high
 const float FIELD_R = 0.75;       // the field's last row, cu from the cover's centre
@@ -64,10 +64,10 @@ vec3 bigTimeline(uvec2 cell, float strength, vec2 epi) {
     float h = h01(id, 7u);
     float release = length(c - epi) * mix(0.3, 0.08, strength) + 0.03 * h;
     // sand pours back bottom-up, a ragged front
-    float back = mix(1.2, 1.9, strength) + 0.7 * c.y + 0.22 * h + 0.1 * h01(id, 9u);
+    float back = mix(0.2, 0.3, strength) + 0.12 * c.y + 0.05 * h + 0.03 * h01(id, 9u);
     return vec3(release, back, back + D_RETURN);
 }
-float bigEnd(float strength) { return mix(1.2, 1.9, strength) + 0.7 + 0.32 + D_RETURN + 0.05; }
+float bigEnd(float strength) { return mix(0.2, 0.3, strength) + 0.12 + 0.08 + D_RETURN + 0.05; }
 
 // A pause gathers the sand home: a cell's grain lands at gatherLand s after it, the centre first, the edges last
 const float GATHER_END = 1.32;

@@ -1,12 +1,12 @@
 # Stellio Visualizer Presets (`stvis/1`)
 
-Official source repository for Stellio's built-in `.stvis` music visualizer presets, in three packs: **Dune**, **Particles** and **Classic**. Each folder under [`presets/<pack>/`](presets/) is a standalone `stvis/1` preset source tree (`manifest.json`, GLSL 450 shaders, optional `update.c` WASM module, and optional texture assets) that also serves as a worked example of the `stvis/1` engine.
+Official source repository for Stellio's built-in `.stvis` music visualizer presets, in the packs **Particles**, **Classic** and **ExoBlur** (Dune's presets left the app; their sources stay here as examples). Each folder under [`presets/<pack>/`](presets/) is a standalone `stvis/1` preset source tree (`manifest.json`, GLSL 450 shaders, optional `update.c` WASM module, and optional texture assets) that also serves as a worked example of the `stvis/1` engine.
 
 One `.stvis` runs unchanged on Android (OpenGL ES 3; compute needs 3.1+), iOS and macOS (Metal), and the Browser Studio (WebGPU, Chrome only). A preset with `"requires": ["compute"]` fails with `E_GPU_UNSUPPORTED` on a GPU without compute; there is no fallback.
 
 ## Packs
 
-### Dune ([`presets/dune`](presets/dune))
+### Dune ([`presets/dune`](presets/dune)), examples only: not in the app
 
 | Preset | Name | Engine features demonstrated |
 |---|---|---|
@@ -32,6 +32,8 @@ Timeless spectrum visualizers, driven by the spectrum only.
 | [`spectrum_bars`](presets/classic/spectrum_bars) | Spectrum Analyzer | LED bar analyser with gravity peak caps; per-bar state (height, cap, cap age, slow dB, auto-gain) in a 65x1 `rgba16f` feedback target; 32 or 64 bars from the screen's aspect; shared GLSL by `#include` |
 | [`spectrum_ring`](presets/classic/spectrum_ring) | Spectrum Ring | mirrored circular spectrum around an empty centre, per-bar caps and auto-gain in a 65x1 feedback target, a dB tilt so the highs read; cheaper per-pixel path at `u_quality` 2+ |
 | [`oscilloscope`](presets/classic/oscilloscope) | Oscilloscope | P31 phosphor scope of the `waveform`: sweep locked by correlation with the last frame (1-row targets), a half-resolution phosphor feedback target, a separable quarter-resolution glow; 8 passes |
+| [`ocean_lyrics`](presets/classic/ocean_lyrics) | Ocean Lyrics | a dusk sea rolled by the bass on a GPU FFT (`fft*` passes) over 30,000 instanced water quads with a depth target; pause dives under to the cover hanging in the water; the timed lyric line in the sky, word by word |
+| [`sand_cover_shatter`](presets/classic/sand_cover_shatter) | Sand Cover Shatter | the cover as 262,144 compute-simulated grains: a small burst on play, each grain moving by its band while playing, gathered whole on pause |
 
 ## Preset Layout
 

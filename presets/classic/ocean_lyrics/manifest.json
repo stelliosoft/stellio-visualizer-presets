@@ -1,0 +1,50 @@
+{
+  "format": "stvis/1",
+  "id": "ocean_lyrics",
+  "name": "Ocean Lyrics",
+  "author": "Stellio",
+  "version": "1.1.0",
+  "license": "Apache-2.0",
+  "description": "A dusk sea that rolls in on the bass, breaks, foams with the highs and takes the cover's colours; pause it and you sink under, where the cover hangs in the water, lit by the waves above; while a song with timed lyrics plays, its line stands in the sky, word by word where the lyrics say when each is sung. All on the GPU. The waves are those of Vercel Labs' ocean-wasm example (Apache-2.0), rewritten as shaders; the look was inspired by Karan Ganesan's Ocean Live.",
+  "inputs": ["spectrum", "energy", "cover", "lyrics"],
+  "optional_inputs": ["cover", "lyrics"],
+  "params": {
+    "swell": {"type": "float", "default": 0.85, "min": 0.3, "max": 1.3, "label": "Swell"},
+    "foam": {"type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Foam"},
+    "tint": {"type": "float", "default": 0.6, "min": 0.0, "max": 1.0, "label": "Cover colours"},
+    "dive": {"type": "bool", "default": true, "label": "Dive when paused"},
+    "lyrics": {"type": "bool", "default": true, "label": "Lyrics"}
+  },
+  "targets": {
+    "noise": {"format": "rgba16f", "width": 258, "height": 258},
+    "state": {"format": "rgba16f", "width": 512, "height": 3, "feedback": true},
+    "spectrum": {"format": "rgba16f", "width": 256, "height": 128},
+    "moment": {"format": "rgba16f", "width": 256, "height": 128},
+    "fa": {"format": "rgba16f", "width": 256, "height": 128},
+    "fb": {"format": "rgba16f", "width": 256, "height": 128},
+    "fc": {"format": "rgba16f", "width": 256, "height": 128},
+    "waves": {"format": "rgba16f", "width": 256, "height": 128},
+    "sea": {"format": "rgba16f", "width": 260, "height": 294, "feedback": true},
+    "sky": {"format": "rgba16f", "width": 320, "height": 320},
+    "scene": {"format": "rgba16f", "scale": 0.85, "depth": true},
+    "rays": {"format": "rgba16f", "scale": 0.25}
+  },
+  "passes": [
+    {"id": "noise", "geometry": "instanced_quad", "instances": 1, "shader": "noise", "target": "noise", "clear": false, "reads": []},
+    {"id": "state", "geometry": "fullscreen", "shader": "state", "target": "state", "reads": ["state:prev", "sea:prev", "lyrics"]},
+    {"id": "spectrum", "geometry": "instanced_quad", "instances": 1, "shader": "spectrum", "target": "spectrum", "clear": false, "reads": []},
+    {"id": "moment", "geometry": "fullscreen", "shader": "moment", "target": "moment", "reads": ["spectrum", "state"]},
+    {"id": "x1", "geometry": "fullscreen", "shader": "fft00", "target": "fa", "reads": ["moment"]},
+    {"id": "x2", "geometry": "fullscreen", "shader": "fft01", "target": "fb", "reads": ["fa"]},
+    {"id": "y1", "geometry": "fullscreen", "shader": "fft10", "target": "fc", "reads": ["fb"]},
+    {"id": "y2", "geometry": "fullscreen", "shader": "fft11", "target": "waves", "reads": ["fc"]},
+    {"id": "sea", "geometry": "fullscreen", "shader": "sea", "target": "sea", "reads": ["waves", "sea:prev", "state"]},
+    {"id": "sky", "geometry": "instanced_quad", "instances": 1, "shader": "sky", "target": "sky", "reads": ["noise", "state"]},
+    {"id": "water", "geometry": "instanced_quad", "instances": 30000, "shader": "water", "target": "scene", "depth_test": true, "reads": ["sea", "state", "sky", "noise"]},
+    {"id": "far", "geometry": "instanced_quad", "instances": 1, "shader": "far", "target": "scene", "clear": false, "depth_test": true, "reads": ["noise", "state"]},
+    {"id": "spray", "geometry": "instanced_quad", "instances": 14000, "shader": "spray", "target": "scene", "clear": false, "depth_test": true, "blend": "additive", "optional": true, "reads": ["sea", "state"]},
+    {"id": "rays", "geometry": "instanced_quad", "instances": 1, "shader": "rays", "target": "rays", "reads": ["sea", "state", "noise"]},
+    {"id": "final", "geometry": "instanced_quad", "instances": 1, "shader": "final", "target": "screen", "reads": ["scene", "sea", "state", "rays", "cover"]},
+    {"id": "words", "geometry": "instanced_quad", "instances": 1, "shader": "words", "target": "screen", "clear": false, "blend": "premultiplied", "reads": ["state", "lyrics"]}
+  ]
+}
