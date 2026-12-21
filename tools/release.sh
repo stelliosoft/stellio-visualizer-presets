@@ -17,7 +17,8 @@ bump=${1:-patch}
 dist=$(mktemp -d)
 
 [[ $(git branch --show-current) == main ]] || { echo "release: check out main" >&2; exit 1; }
-git diff --quiet HEAD || { echo "release: commit or drop the changes first" >&2; exit 1; }
+[[ -z $(git status --porcelain -- package.json package-lock.json tools skill) ]] ||
+    { echo "release: commit or drop the changes first" >&2; exit 1; }
 git fetch -q origin main
 [[ $(git rev-parse HEAD) == $(git rev-parse origin/main) ]] || { echo "release: main is not origin/main" >&2; exit 1; }
 
@@ -29,6 +30,7 @@ for example in skill/stvis-preset/examples/*/; do
 done
 
 previous=$(git describe --tags --abbrev=0 --match 'stvis-pack-v*' 2>/dev/null || true)
+trap 'git checkout -q -- package.json package-lock.json' EXIT  # a failure before the commit leaves no bump behind
 version=$(npm version "$bump" --no-git-tag-version | sed 's/^v//')
 tag="stvis-pack-v$version"
 mv "$dist/$(npm pack --silent --pack-destination "$dist")" "$dist/stvis-pack.tgz"
@@ -37,19 +39,21 @@ python3 tools/pack_skill.py "$dist/stvis-preset" "$version"
     echo "Install, in the folder you work in (Node 20+): \`npm install \"$latest/stvis-pack.tgz\"\`"
     echo "Agent skill: $latest/stvis-preset.zip"
     echo
-    git log --format='- %s' ${previous:+"$previous"..HEAD} -- tools/stvis-pack skill | head -40
+    git log -40 --format='- %s' ${previous:+"$previous"..HEAD} -- tools/stvis-pack skill
 } >"$dist/notes.md"
 
 git commit -qm "stvis-pack $version" package.json package-lock.json
+trap - EXIT
 git tag "$tag"
 git push -q origin main "$tag"
+trap 'echo "release: $tag is pushed; finish it by hand: gh release create $tag (assets in $dist), then the checks below" >&2' ERR
 gh release create "$tag" "$dist/stvis-pack.tgz" "$dist/stvis-preset.zip" -R "$gh_repo" --latest \
     --title "stvis-pack $version" --notes-file "$dist/notes.md"
 
 for asset in stvis-pack.tgz stvis-preset.zip; do
     want=$(shasum -a 256 "$dist/$asset" | cut -d' ' -f1)
     for attempt in 1 2 3 4 5 6; do
-        got=$(curl -fsSL "$latest/$asset" | shasum -a 256 | cut -d' ' -f1)
+        got=$(curl -fsSL "$latest/$asset" | shasum -a 256 | cut -d' ' -f1) || got=
         [[ $got == "$want" ]] && break
         sleep 10
     done

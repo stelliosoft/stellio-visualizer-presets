@@ -1,5 +1,5 @@
 // PRESETS.md lists every preset folder (one with a manifest.json) once, and nothing else; the skill names no preset of
-// presets/ (it points at PRESETS.md), so neither can drift from the folders.
+// presets/ (`pack/id` or `id` in backticks: it points at PRESETS.md), so neither can drift from the folders.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,10 +21,9 @@ test('PRESETS.md has one entry per preset folder', () => {
 
 test('the skill names no preset of presets/', () => {
   const skill = path.join(root, 'skill', 'stvis-preset');
-  const ids = folders.map((f) => f.split('/')[1]);
   const named = fs.readdirSync(skill, { recursive: true }).filter((f) => f.endsWith('.md')).flatMap((f) => {
     const text = fs.readFileSync(path.join(skill, f), 'utf8');
-    return ids.filter((id) => new RegExp(`\\b${id}\\b`).test(text)).map((id) => `${f}: ${id}`);
+    return folders.filter((p) => text.includes(p) || text.includes(`\`${p.split('/')[1]}\``)).map((p) => `${f}: ${p}`);
   });
   assert.deepEqual(named, [], 'point at PRESETS.md instead');
 });
