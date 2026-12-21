@@ -61,6 +61,6 @@ for asset in stvis-pack.tgz stvis-preset.zip; do
     echo "$asset sha256 $want"
 done
 (cd "$dist" && mkdir try && cd try && npm install -s --no-audit --no-fund "$latest/stvis-pack.tgz" &&
-    [[ $(node -p 'require("./node_modules/stvis-pack/package.json").version') == "$version" ]] && npx stvis-pack --help >/dev/null) ||
+    [[ $(node -p 'require("./node_modules/stvis-pack/package.json").version') == "$version" ]] && npx stvis-pack --help >/dev/null 2>&1) ||
     { echo "release: npm install from $latest/stvis-pack.tgz failed" >&2; exit 1; }
 echo "released https://github.com/$gh_repo/releases/tag/$tag"
