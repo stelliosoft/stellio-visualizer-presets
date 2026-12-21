@@ -58,7 +58,7 @@ function fakeCanvas(width, height) {
     unconfigure() { texture?.destroy(); texture = null; },
     getCurrentTexture() {
       texture ??= device.createTexture({ size: [canvas.width, canvas.height], format,
-        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING });
       return texture;
     },
   };
@@ -99,6 +99,66 @@ export function idlePasses({ passes, targets = {} }) {
 }
 
 const NOTHING = new Proxy({}, { get: () => () => {} }); // a pass encoder that draws nothing
+const NOOP_ENC = {
+  beginRenderPass: () => NOTHING, beginComputePass: () => NOTHING,
+  copyBufferToBuffer() {}, copyBufferToTexture() {}, copyTextureToBuffer() {}, copyTextureToTexture() {},
+  clearBuffer() {}, resolveQuerySet() {}, finish: () => ({}),
+};
+
+// GPU strided downsample (matches CPU small(e, px, step) bit-for-bit, packed u32 RGBA).
+const SMALL_WGSL = `
+struct Params { w: u32, h: u32, sw: u32, sh: u32, step: u32, offset: u32, _0: u32, _1: u32 }
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<u32>;
+@group(0) @binding(2) var<uniform> p: Params;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  if (gid.x >= p.sw || gid.y >= p.sh) { return; }
+  let c = textureLoad(src, vec2i(i32(gid.x * p.step), i32(gid.y * p.step)), 0);
+  let r = u32(round(c.r * 255.0));
+  let g = u32(round(c.g * 255.0));
+  let b = u32(round(c.b * 255.0));
+  out[p.offset + gid.y * p.sw + gid.x] = r | (g << 8u) | (b << 16u) | 0xff000000u;
+}`;
+
+// GPU box-average downsample (matches CPU thumb/blocks bit-for-bit; mode 0=store, 1=max trail, 2=min trail).
+const BOX_WGSL = `
+struct Params { w: u32, h: u32, tw: u32, th: u32, offset: u32, mode: u32, _0: u32, _1: u32 }
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<u32>;
+@group(0) @binding(2) var<uniform> p: Params;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  if (gid.x >= p.tw || gid.y >= p.th) { return; }
+  let x0 = (gid.x * p.w) / p.tw;
+  let x1 = max(x0 + 1u, ((gid.x + 1u) * p.w) / p.tw);
+  let y0 = (gid.y * p.h) / p.th;
+  let y1 = max(y0 + 1u, ((gid.y + 1u) * p.h) / p.th);
+  var r = 0u; var g = 0u; var b = 0u;
+  for (var j = y0; j < y1; j++) {
+    for (var i = x0; i < x1; i++) {
+      let c = textureLoad(src, vec2i(i32(i), i32(j)), 0);
+      r += u32(round(c.r * 255.0));
+      g += u32(round(c.g * 255.0));
+      b += u32(round(c.b * 255.0));
+    }
+  }
+  let n = (y1 - y0) * (x1 - x0);
+  var pr = r / n; var pg = g / n; var pb = b / n;
+  let idx = p.offset + gid.y * p.tw + gid.x;
+  if (p.mode == 1u) {
+    let prev = out[idx];
+    pr = max(pr, prev & 255u);
+    pg = max(pg, (prev >> 8u) & 255u);
+    pb = max(pb, (prev >> 16u) & 255u);
+  } else if (p.mode == 2u) {
+    let prev = out[idx];
+    pr = min(pr, prev & 255u);
+    pg = min(pg, (prev >> 8u) & 255u);
+    pb = min(pb, (prev >> 16u) & 255u);
+  }
+  out[idx] = pr | (pg << 8u) | (pb << 16u) | 0xff000000u;
+}`;
 
 /** One engine drawing one preset: load, cover, draw a frame of a scene, read it back as RGBA. */
 export class Engine {
@@ -338,6 +398,199 @@ export class Engine {
     heap[st + 39] = this.seed;
     M._stvis_web_set_frame_state(this.state, STATE_FLOATS);
     M._stvis_web_push_pcm(this.pcm, WINDOW, 1, RATE, AHEAD, 1 / FPS, 1);
+  }
+
+  /** Advances the engine's CPU/WASM audio analyzer and frame state without submitting any GPU work. */
+  drawNoop(s, track) {
+    const { device } = this;
+    this.pushFrameInput(s, track);
+    this.beat[0]++;
+    device.createCommandEncoder = () => NOOP_ENC;
+    device.queue.submit = () => {};
+    try { this.check(this.M._stvis_web_render_frame()); } finally {
+      delete device.createCommandEncoder;
+      delete device.queue.submit;
+    }
+  }
+
+  /** Renders one frame on the GPU without readback (idle: skip non-feedback passes). */
+  renderOnly(s, track, idle = false) {
+    this.pushFrameInput(s, track);
+    this.beat[0]++;
+    if (idle) this.renderIdle();
+    else this.check(this.M._stvis_web_render_frame());
+    if (this.gpuErrors.size) throw Object.assign(new Error(`WebGPU: ${[...this.gpuErrors].join('; ')}`), { code: 'E_SHADER_COMPILE' });
+  }
+
+  /** Lazily builds GPU compute pipelines for strided small-frame and box-averaged thumbnail capture. */
+  ensureCapturePipelines() {
+    if (this._cap) return this._cap;
+    const { device } = this;
+    const layout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'unfilterable-float' } },
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform', hasDynamicOffset: true } },
+      ],
+    });
+    const pipeLayout = device.createPipelineLayout({ bindGroupLayouts: [layout] });
+    const smallPipe = device.createComputePipeline({ layout: pipeLayout, compute: { module: device.createShaderModule({ code: SMALL_WGSL }), entryPoint: 'main' } });
+    const boxPipe = device.createComputePipeline({ layout: pipeLayout, compute: { module: device.createShaderModule({ code: BOX_WGSL }), entryPoint: 'main' } });
+    return (this._cap = { layout, smallPipe, boxPipe });
+  }
+
+  /**
+   * Double-buffered GPU strided-downsample stream: captures `batchSize` frames into a GPU buffer, then copies and maps
+   * asynchronously while the GPU renders the next batch into the other buffer (zero per-frame stalls).
+   */
+  createSmallStream(step, batchSize = 32) {
+    const { device, w, h } = this, { layout, smallPipe } = this.ensureCapturePipelines();
+    const sw = Math.ceil(w / step), sh = Math.ceil(h / step), pxCount = sw * sh, frameBytes = pxCount * 4;
+    const bufBytes = frameBytes * batchSize;
+    const tex = this.canvas.getContext().getCurrentTexture(), texView = tex.createView();
+    const ubo = device.createBuffer({ size: batchSize * 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const udata = new Uint32Array(batchSize * 64);
+    for (let i = 0; i < batchSize; i++) {
+      const o = i * 64;
+      udata[o] = w; udata[o + 1] = h; udata[o + 2] = sw; udata[o + 3] = sh; udata[o + 4] = step; udata[o + 5] = i * pxCount;
+    }
+    device.queue.writeBuffer(ubo, 0, udata);
+    const slots = [0, 1].map(() => {
+      const gpu = device.createBuffer({ size: bufBytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+      const read = device.createBuffer({ size: bufBytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      const bg = device.createBindGroup({ layout, entries: [
+        { binding: 0, resource: texView },
+        { binding: 1, resource: { buffer: gpu } },
+        { binding: 2, resource: { buffer: ubo, size: 32 } },
+      ] });
+      return { gpu, read, bg };
+    });
+    const gx = Math.ceil(sw / 8), gy = Math.ceil(sh / 8);
+    let cur = 0, inSlot = 0, pending = null;
+    const drain = async onBatch => {
+      if (!pending) return;
+      const { slot, count, promise } = pending;
+      pending = null;
+      await promise;
+      const mapped = new Uint8Array(slot.read.getMappedRange(0, count * frameBytes));
+      onBatch(mapped, count, sw, sh, frameBytes);
+      slot.read.unmap();
+    };
+    const flushSlot = async (enc, onBatch) => {
+      if (!inSlot) return;
+      await drain(onBatch);
+      const slot = slots[cur], count = inSlot;
+      enc.copyBufferToBuffer(slot.gpu, 0, slot.read, 0, count * frameBytes);
+      device.queue.submit([enc.finish()]);
+      pending = { slot, count, promise: slot.read.mapAsync(GPUMapMode.READ, 0, count * frameBytes) };
+      cur ^= 1;
+      inSlot = 0;
+    };
+    return {
+      sw, sh, frameBytes,
+      encode(enc) {
+        const pass = enc.beginComputePass();
+        pass.setPipeline(smallPipe);
+        pass.setBindGroup(0, slots[cur].bg, [inSlot * 256]);
+        pass.dispatchWorkgroups(gx, gy);
+        pass.end();
+        inSlot++;
+      },
+      async submit(enc, onBatch) {
+        if (inSlot >= batchSize) await flushSlot(enc, onBatch);
+        else device.queue.submit([enc.finish()]);
+      },
+      async finish(onBatch) {
+        if (inSlot) await flushSlot(device.createCommandEncoder(), onBatch);
+        await drain(onBatch);
+        ubo.destroy();
+        for (const s of slots) { s.gpu.destroy(); s.read.destroy(); }
+      },
+    };
+  }
+
+  /**
+   * Batched GPU box-average capture (for 24px `blocks`, 192px `thumb`, and 192px accumulated `trail`):
+   * encodes into a single GPU buffer and reads back all slots in one `mapAsync`.
+   */
+  createBoxBatch(tw, maxSlots) {
+    const { device, w, h } = this, { layout, boxPipe } = this.ensureCapturePipelines();
+    const th = Math.max(1, Math.round(h * tw / w)), pxCount = tw * th, frameBytes = pxCount * 4;
+    const bufBytes = Math.max(4, frameBytes * maxSlots);
+    const tex = this.canvas.getContext().getCurrentTexture(), texView = tex.createView();
+    // 3 modes (0=store, 1=max, 2=min) × maxSlots, 256-byte aligned uniform entries
+    const uCount = Math.max(1, maxSlots * 3);
+    const ubo = device.createBuffer({ size: uCount * 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const udata = new Uint32Array(uCount * 64);
+    for (let s = 0; s < maxSlots; s++) {
+      for (let m = 0; m < 3; m++) {
+        const o = (s * 3 + m) * 64;
+        udata[o] = w; udata[o + 1] = h; udata[o + 2] = tw; udata[o + 3] = th; udata[o + 4] = s * pxCount; udata[o + 5] = m;
+      }
+    }
+    device.queue.writeBuffer(ubo, 0, udata);
+    const gpu = device.createBuffer({ size: bufBytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+    const read = device.createBuffer({ size: bufBytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const bg = device.createBindGroup({ layout, entries: [
+      { binding: 0, resource: texView },
+      { binding: 1, resource: { buffer: gpu } },
+      { binding: 2, resource: { buffer: ubo, size: 32 } },
+    ] });
+    const gx = Math.ceil(tw / 8), gy = Math.ceil(th / 8);
+    return {
+      tw, th,
+      encode(enc, slotIndex, mode = 0) {
+        const pass = enc.beginComputePass();
+        pass.setPipeline(boxPipe);
+        pass.setBindGroup(0, bg, [(slotIndex * 3 + mode) * 256]);
+        pass.dispatchWorkgroups(gx, gy);
+        pass.end();
+      },
+      submitCopy(count) {
+        if (!count) return null;
+        const bytes = count * frameBytes;
+        const enc = device.createCommandEncoder();
+        enc.copyBufferToBuffer(gpu, 0, read, 0, bytes);
+        device.queue.submit([enc.finish()]);
+        return { bytes, promise: read.mapAsync(GPUMapMode.READ, 0, bytes) };
+      },
+      async finishRGBA(handle, count) {
+        try {
+          if (!handle || !count) return [];
+          await handle.promise;
+          const mapped = new Uint8Array(read.getMappedRange(0, handle.bytes)), out = new Array(count);
+          for (let i = 0; i < count; i++) {
+            const copy = new Uint8Array(frameBytes);
+            copy.set(mapped.subarray(i * frameBytes, (i + 1) * frameBytes));
+            out[i] = { w: tw, h: th, px: copy, stride: 4 };
+          }
+          read.unmap();
+          return out;
+        } finally {
+          ubo.destroy(); gpu.destroy(); read.destroy();
+        }
+      },
+      async finishRGB(count) {
+        try {
+          if (!count) return [];
+          const handle = this.submitCopy(count);
+          await handle.promise;
+          const mapped = new Uint8Array(read.getMappedRange(0, handle.bytes)), out = new Array(count);
+          for (let i = 0; i < count; i++) {
+            const src = mapped.subarray(i * frameBytes, (i + 1) * frameBytes);
+            const rgb = Buffer.allocUnsafe(pxCount * 3);
+            for (let s = 0, d = 0; s < frameBytes; s += 4, d += 3) {
+              rgb[d] = src[s]; rgb[d + 1] = src[s + 1]; rgb[d + 2] = src[s + 2];
+            }
+            out[i] = { w: tw, h: th, rgb };
+          }
+          read.unmap();
+          return out;
+        } finally {
+          ubo.destroy(); gpu.destroy(); read.destroy();
+        }
+      },
+    };
   }
 
   /**

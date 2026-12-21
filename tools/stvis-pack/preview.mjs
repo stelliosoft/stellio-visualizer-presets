@@ -378,10 +378,14 @@ const luma = (px, i) => 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]
 
 /** a to b: the mean change, 0..100, and the share of the picture that visibly changes. */
 function compare(a, b) {
-  const n = a.w * a.h;
+  const n = a.w * a.h, stride = a.stride ?? 3, ap = a.px, bp = b.px, end = n * stride;
   let sum = 0, seen = 0;
-  for (let i = 0; i < n * 3; i += 3) {
-    const d = Math.max(Math.abs(a.px[i] - b.px[i]), Math.abs(a.px[i + 1] - b.px[i + 1]), Math.abs(a.px[i + 2] - b.px[i + 2]));
+  for (let i = 0; i < end; i += stride) {
+    let d = ap[i] - bp[i]; if (d < 0) d = -d;
+    let d1 = ap[i + 1] - bp[i + 1]; if (d1 < 0) d1 = -d1;
+    if (d1 > d) d = d1;
+    let d2 = ap[i + 2] - bp[i + 2]; if (d2 < 0) d2 = -d2;
+    if (d2 > d) d = d2;
     sum += d;
     if (d > 5) seen++;
   }
@@ -398,8 +402,13 @@ function most(frames, f) {
 
 /** How much each pixel differs between two runs, all frames together. */
 function where(a, b) {
-  const map = new Float32Array(a[0].w * a[0].h);
-  a.forEach((s, f) => { for (let i = 0; i < map.length; i++) map[i] += Math.abs(luma(s.px, i * 3) - luma(b[f].px, i * 3)); });
+  const map = new Float32Array(a[0].w * a[0].h), stride = a[0].stride ?? 3;
+  a.forEach((s, f) => {
+    const ap = s.px, bp = b[f].px;
+    for (let i = 0, o = 0; i < map.length; i++, o += stride) {
+      map[i] += Math.abs(luma(ap, o) - luma(bp, o));
+    }
+  });
   return map;
 }
 
@@ -437,11 +446,17 @@ const pct = v => `${v < 10 ? v.toFixed(1) : Math.round(v)}%`;
 const effect = c => (c.change < 0.05 ? 'nothing visible' : `changes by ${c.change.toFixed(1)} (of 100)`
   + (c.share < 1 ? '' : `, ${pct(c.share)} of it visibly`));
 
+const SRGB_LIN = Float32Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+
 /** White or black text over the picture: the contrast 95% of a region reaches. */
 function textContrast(s, from, to) {
-  const lin = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4, ls = [];
-  for (let i = Math.floor(from * s.h) * s.w * 3; i < Math.floor(to * s.h) * s.w * 3; i += 3) ls.push(0.2126 * lin(s.px[i]) + 0.7152 * lin(s.px[i + 1]) + 0.0722 * lin(s.px[i + 2]));
-  ls.sort((x, y) => x - y);
+  const stride = s.stride ?? 3, px = s.px, start = Math.floor(from * s.h) * s.w, stop = Math.floor(to * s.h) * s.w;
+  const ls = new Float32Array(stop - start);
+  for (let p = start, k = 0; p < stop; p++, k++) {
+    const i = p * stride;
+    ls[k] = 0.2126 * SRGB_LIN[px[i]] + 0.7152 * SRGB_LIN[px[i + 1]] + 0.0722 * SRGB_LIN[px[i + 2]];
+  }
+  ls.sort();
   return { white: 1.05 / (ls[Math.floor(ls.length * 0.95)] + 0.05), black: (ls[Math.floor(ls.length * 0.05)] + 0.05) / 0.05 };
 }
 
@@ -479,11 +494,21 @@ export async function preview(stvis, out, o) {
   const pos = t => (o.song || t < PAUSE ? t : t < PLAY ? PAUSE : t < NEXT ? t - (PLAY - PAUSE) : t - (t < BACK ? NEXT : BACK));
   const scene = t => ({ t, pos: pos(t), reduceMotion: o.reduceMotion, overlay: over, coverRect: over ? [x0 / o.width, y0 / o.height, side / o.width, side / o.height] : undefined, playing: o.song || t < PAUSE || t >= PLAY,
     events: o.song ? [t + 10, t, 999, 999] : [t < PAUSE ? t + 10 : t < PLAY ? t - PAUSE : t - PLAY, t < NEXT ? t : t - (t < BACK ? NEXT : BACK), 999, 999] });
+  let loadedOnce = false, coverTrackDirty = true;
   const begin = async () => { // half a second of silence first: the last run's sound must not ring into this one
-    e.cover(cover, light);
-    e.load(o.set);
-    e.track(track1, song);
-    for (let f = 0; f < FPS / 2; f++) await e.draw(scene(f / FPS), null, false);
+    if (!loadedOnce) {
+      e.cover(cover, light);
+      e.load(o.set);
+      e.track(track1, song);
+      loadedOnce = true;
+      coverTrackDirty = false;
+    } else if (coverTrackDirty) {
+      e.cover(cover, light);
+      e.track(track1, song);
+      coverTrackDirty = false;
+    }
+    // Silence-drain only needs the CPU/WASM audio analyzer; GPU state is immediately reset by e.load() below.
+    for (let f = 0; f < FPS / 2; f++) e.drawNoop(scene(f / FPS), null);
     e.load(o.set);
   };
 
@@ -497,20 +522,82 @@ export async function preview(stvis, out, o) {
     const all = sumSq(cut);
     if (!all) throw new Error('this stretch of the track is silent');
     const sub = (a, b) => { const out = new Float32Array(a.length); for (let i = 0; i < a.length; i++) out[i] = a[i] - b[i]; return out; };
-    const runs = [], still = [], half = over && playerScreen(e.w, e.h, light, cover);
-    // the first run only warms up: it differs a little from every later one
-    for (const t of [cut, cut, null, sub(cut, low), sub(cut, mid), sub(cut, high)]) {
-      const frames = [];
-      await begin();
-      for (let f = 0; f < 2.5 * FPS; f++) {
-        const px = await e.draw({ ...scene(f / FPS), playing: true }, t, !t || (f >= FPS / 2 && f % 3 === 0));
-        if (f >= FPS / 2 && f % 3 === 0) frames.push(blocks(px, e.w, e.h));
-        if (!t) {
-          if (over) layOver(px, half);
-          still.push(small(e, px, 2));
+    const tracks = [cut, cut, null, sub(cut, low), sub(cut, mid), sub(cut, high)];
+    let runs, still;
+    if (!over) {
+      // GPU-downsampled + batched readback path: Run 0 warms up the audio analyzer with zero GPU work;
+      // Runs 1..5 batch all 40 block-averages into 1 mapAsync overlapped with the next run.
+      runs = new Array(tracks.length);
+      still = new Array(2.5 * FPS);
+      const pendingRuns = [];
+      for (let ri = 0; ri < tracks.length; ri++) {
+        const t = tracks[ri];
+        await begin();
+        if (ri === 0) {
+          for (let f = 0; f < 2.5 * FPS; f++) e.drawNoop({ ...scene(f / FPS), playing: true }, t);
+          runs[0] = [];
+          continue;
         }
+        const box = e.createBoxBatch(24, 40);
+        let boxCount = 0;
+        if (!t) {
+          const sm = e.createSmallStream(2, 40);
+          let stillIdx = FPS / 2;
+          const onStillBatch = (mapped, count, sw, sh, frameBytes) => {
+            for (let k = 0; k < count; k++) {
+              const copy = new Uint8Array(frameBytes);
+              copy.set(mapped.subarray(k * frameBytes, (k + 1) * frameBytes));
+              still[stillIdx++] = { w: sw, h: sh, px: copy, stride: 4 };
+            }
+          };
+          for (let f = 0; f < 2.5 * FPS; f++) {
+            const need = f >= FPS / 2;
+            e.renderOnly({ ...scene(f / FPS), playing: true }, null, !need);
+            if (!need) continue;
+            const enc = e.device.createCommandEncoder();
+            sm.encode(enc);
+            if (f % 3 === 0) box.encode(enc, boxCount++, 0);
+            await sm.submit(enc, onStillBatch);
+          }
+          await sm.finish(onStillBatch);
+        } else {
+          for (let f = 0; f < 2.5 * FPS; f++) {
+            const need = f >= FPS / 2 && f % 3 === 0;
+            e.renderOnly({ ...scene(f / FPS), playing: true }, t, !need);
+            if (!need) continue;
+            const enc = e.device.createCommandEncoder();
+            box.encode(enc, boxCount++, 0);
+            e.device.queue.submit([enc.finish()]);
+          }
+        }
+        const handle = box.submitCopy(boxCount);
+        pendingRuns.push({ ri, promise: box.finishRGBA(handle, boxCount) });
       }
-      runs.push(frames);
+      for (const p of pendingRuns) runs[p.ri] = await p.promise;
+    } else {
+      runs = [];
+      still = [];
+      const half = playerScreen(e.w, e.h, light, cover);
+      for (let ri = 0; ri < tracks.length; ri++) {
+        const t = tracks[ri], frames = [];
+        await begin();
+        if (ri === 0) {
+          for (let f = 0; f < 2.5 * FPS; f++) e.drawNoop({ ...scene(f / FPS), playing: true }, t);
+          runs.push(frames);
+          continue;
+        }
+        for (let f = 0; f < 2.5 * FPS; f++) {
+          const px = await e.draw({ ...scene(f / FPS), playing: true }, t, (!t && f >= FPS / 2) || (f >= FPS / 2 && f % 3 === 0));
+          if (f >= FPS / 2 && f % 3 === 0) frames.push(blocks(px, e.w, e.h));
+          if (!t) {
+            if (px) {
+              layOver(px, half);
+              still.push(small(e, px, 2));
+            } else still.push(null);
+          }
+        }
+        runs.push(frames);
+      }
     }
     const [, full, ...less] = runs, maps = less.slice(1).map(x => where(full, x));
     const loss = less.map(x => mean(full.map((s, f) => compare(s, x[f]))).change);
@@ -540,43 +627,113 @@ export async function preview(stvis, out, o) {
   const clip = !o.times && o.clip && getFfmpeg() ? startClip(`${out}_clip.mp4`, track, o) : null;
   const thumbs = new Map(), frames = [], change = [], bare = [], own = [], wholes = [];
   let last4, screen = over && playerScreen(o.width, o.height, light, cover), trail = null;
+  let preBright = null, preDark = null;
   await begin();
-  for (let f = 0; f <= last; f++) {
-    if ((f === at(NEXT) || f === at(BACK)) && !o.song) {
-      const back = f === at(BACK);
-      if (cover) e.cover(back ? cover : readCover('next'), light);
-      e.track(back ? track1 : NEXT_SONG, song);
+  const useGpuCapture = !over && !clip && !(o.times?.length <= 4);
+  if (useGpuCapture) {
+    // Pipelined GPU small-frame + batched thumbnail/trail capture: ~16x less readback bandwidth & zero per-frame GPU stalls.
+    const shotOrder = [...new Set([...tops.map(at), ...burst, ...turns.map(([, g]) => g)])].sort((a, b) => a - b);
+    const shotSlot = new Map(shotOrder.map((f, i) => [f, i]));
+    const needTrail = !o.times && alone > 1;
+    const trailSlot = needTrail ? shotOrder.length : -1;
+    const shotBox = e.createBoxBatch(tw, shotOrder.length + (needTrail ? 1 : 0));
+    const sm = e.createSmallStream(4, o.fast ? 64 : 32);
+    const capturedQueue = [];
+    let qHead = 0;
+    if (!o.times) { preBright = new Float64Array(last + 1); preDark = new Float64Array(last + 1); }
+    for (let f = 0; f <= last; f++) change.push(0);
+    const onSmallBatch = (mapped, count, sw, sh, frameBytes) => {
+      const nPx = sw * sh;
+      for (let k = 0; k < count; k++) {
+        const f = capturedQueue[qHead++];
+        const copy = new Uint8Array(frameBytes);
+        copy.set(mapped.subarray(k * frameBytes, (k + 1) * frameBytes));
+        const s = { w: sw, h: sh, px: copy, stride: 4 };
+        change[f] = last4 ? compare(last4, s).change : 0;
+        last4 = s;
+        if (!o.times) {
+          frames[f] = s;
+          // Single-pass luma & dark count overlapped with the GPU rendering the next batch.
+          let v = 0, dk = 0;
+          for (let i = 0; i < frameBytes; i += 4) {
+            const y = 0.2126 * copy[i] + 0.7152 * copy[i + 1] + 0.0722 * copy[i + 2];
+            v += y;
+            if (y < 8) dk++;
+          }
+          preBright[f] = v / nPx / 2.55;
+          preDark[f] = dk / nPx * 100;
+        }
+      }
+    };
+    const nextCover = cover ? readCover('next') : null;
+    for (let f = 0; f <= last; f++) {
+      if ((f === at(NEXT) || f === at(BACK)) && !o.song) {
+        const back = f === at(BACK);
+        if (cover) e.cover(back ? cover : nextCover, light);
+        e.track(back ? track1 : NEXT_SONG, song);
+        coverTrackDirty = true;
+      }
+      const needShot = shotSlot.has(f);
+      const look = !o.times || f % at(0.1) === 0 || needShot;
+      if (!look) {
+        e.renderOnly(scene(f / FPS), track, true);
+        continue;
+      }
+      e.renderOnly(scene(f / FPS), track, false);
+      const enc = e.device.createCommandEncoder();
+      sm.encode(enc);
+      capturedQueue.push(f);
+      if (needShot) shotBox.encode(enc, shotSlot.get(f), 0);
+      if (needTrail && f >= strongest && f <= strongest + FPS) {
+        shotBox.encode(enc, trailSlot, f === strongest ? 0 : light ? 2 : 1);
+      }
+      await sm.submit(enc, onSmallBatch);
     }
-    if (f === at(BACK) + 1 && !o.song && over) screen = playerScreen(o.width, o.height, light, cover);
-    if (f === at(NEXT) + 1 && !o.song && cover && over) screen = playerScreen(o.width, o.height, light, readCover('next')); // a frame late: the first one shows the preset's own jump
-    // only some moments (--at, --song): the shots, and a look every 0.1 s for the picture's change under the spectrum
-    const px = await e.draw(scene(f / FPS), track, !o.times || f % at(0.1) === 0 || tops.some(t => at(t) === f));
-    if (!px) {
-      change.push(0);
-      continue;
+    const [shotImgs] = await Promise.all([
+      shotBox.finishRGB(shotOrder.length + (needTrail ? 1 : 0)),
+      sm.finish(onSmallBatch),
+    ]);
+    shotOrder.forEach((f, i) => thumbs.set(f, shotImgs[i]));
+    if (needTrail) trail = shotImgs[trailSlot];
+  } else {
+    for (let f = 0; f <= last; f++) {
+      if ((f === at(NEXT) || f === at(BACK)) && !o.song) {
+        const back = f === at(BACK);
+        if (cover) e.cover(back ? cover : readCover('next'), light);
+        e.track(back ? track1 : NEXT_SONG, song);
+        coverTrackDirty = true;
+      }
+      if (f === at(BACK) + 1 && !o.song && over) screen = playerScreen(o.width, o.height, light, cover);
+      if (f === at(NEXT) + 1 && !o.song && cover && over) screen = playerScreen(o.width, o.height, light, readCover('next')); // a frame late: the first one shows the preset's own jump
+      // only some moments (--at, --song): the shots, and a look every 0.1 s for the picture's change under the spectrum
+      const px = await e.draw(scene(f / FPS), track, !o.times || f % at(0.1) === 0 || tops.some(t => at(t) === f));
+      if (!px) {
+        change.push(0);
+        continue;
+      }
+      if (over) {
+        if (!o.times) own.push(cover100(px));
+        if (f % 30 === 0 && !o.times) bare.push(own.at(-1));
+        layOver(px, screen);
+      }
+      if (!o.times && alone > 1 && f >= strongest && f <= strongest + FPS) { // what moves by itself: its paths
+        const t = thumb(px, e.w, e.h, tw);
+        trail = trail ? { ...t, rgb: t.rgb.map((v, i) => (light ? Math.min : Math.max)(v, trail.rgb[i])) } : t;
+      }
+      const s = small(e, px, 4);
+      change.push(last4 ? compare(last4, s).change : 0);
+      last4 = s;
+      if (!o.times) frames.push(s);
+      if (tops.some(t => at(t) === f) || burst.includes(f) || turns.some(([, g]) => g === f)) thumbs.set(f, thumb(px, e.w, e.h, tw));
+      if (o.times?.length <= 4 && tops.some(t => at(t) === f)) { // few enough to look at whole, for a detail
+        const s = new Sheet(e.w, e.h), file = `${out}_${+(f / FPS).toFixed(2)}s.png`;
+        wholes.push(thumb(px, e.w, e.h, e.w));
+        s.image(0, 0, wholes.at(-1));
+        fs.writeFileSync(file, s.png());
+        whole.push(file);
+      }
+      if (clip && !clip.failed && !clip.stdin.write(px)) await Promise.race([new Promise(r => clip.stdin.once('drain', r)), clip.done]);
     }
-    if (over) {
-      if (!o.times) own.push(cover100(px));
-      if (f % 30 === 0 && !o.times) bare.push(own.at(-1));
-      layOver(px, screen);
-    }
-    if (!o.times && alone > 1 && f >= strongest && f <= strongest + FPS) { // what moves by itself: its paths
-      const t = thumb(px, e.w, e.h, tw);
-      trail = trail ? { ...t, rgb: t.rgb.map((v, i) => (light ? Math.min : Math.max)(v, trail.rgb[i])) } : t;
-    }
-    const s = small(e, px, 4);
-    change.push(last4 ? compare(last4, s).change : 0);
-    last4 = s;
-    if (!o.times) frames.push(s);
-    if (tops.some(t => at(t) === f) || burst.includes(f) || turns.some(([, g]) => g === f)) thumbs.set(f, thumb(px, e.w, e.h, tw));
-    if (o.times?.length <= 4 && tops.some(t => at(t) === f)) { // few enough to look at whole, for a detail
-      const s = new Sheet(e.w, e.h), file = `${out}_${+(f / FPS).toFixed(2)}s.png`;
-      wholes.push(thumb(px, e.w, e.h, e.w));
-      s.image(0, 0, wholes.at(-1));
-      fs.writeFileSync(file, s.png());
-      whole.push(file);
-    }
-    if (clip && !clip.failed && !clip.stdin.write(px)) await Promise.race([new Promise(r => clip.stdin.once('drain', r)), clip.done]);
   }
   if (clip) {
     clip.stdin.end();
@@ -597,7 +754,7 @@ export async function preview(stvis, out, o) {
     cost = await e.cost();
   }
   if (o.fast) lines.push('DRAFT (--fast): 30 fps at a small size, no beat, sound-part, jump or cost findings; run without --fast before you share');
-  if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, engine: e, cost, fast: o.fast });
+  if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, engine: e, cost, fast: o.fast, preBright, preDark });
 
   // The last run's frames at the same moments, when there is one
   const same = JSON.stringify([o.src, tops, tw, o.width, o.height, o.audio, o.start, o.cover, o.track, o.lyrics, o.set, o.tier, o.over, o.reduceMotion, o.pause, o.play]);
@@ -679,8 +836,13 @@ function startClip(file, track, o) {
   return p;
 }
 
-function findings(lines, { alone, cov, calm, frames, change, rows, found, cover, engine, cost, fast }) {
-  const bright = frames.map(s => { let v = 0; for (let i = 0; i < s.px.length; i += 3) v += luma(s.px, i); return v / (s.px.length / 3) / 2.55; });
+function findings(lines, { alone, cov, calm, frames, change, rows, found, cover, engine, cost, fast, preBright, preDark }) {
+  const bright = preBright ? Array.from(preBright) : frames.map(s => {
+    const stride = s.stride ?? 3, px = s.px;
+    let v = 0;
+    for (let i = 0; i < px.length; i += stride) v += luma(px, i);
+    return v / (s.w * s.h) / 2.55;
+  });
   const own = cov.length ? cov.map(l => l.dark) : bright; // the preset's own light, without the sample screen
   if (found.length) {
     const mid = (list, k) => median(list.map(x => x[k])), c = found.map(f => most(frames, f));
@@ -709,7 +871,12 @@ function findings(lines, { alone, cov, calm, frames, change, rows, found, cover,
   times.forEach((f, i) => { flashes = Math.max(flashes, times.filter((g, j) => j >= i && g < f + FPS).length / 2); });
   if (flashes > 3) lines.push(`FLASHES: ${flashes} a second (3 is the safe limit)`);
   if (!cov.length) { // over the player both would speak of the sample screen
-    const mid = frames[at(6)], dark = frames.map(s => { let n = 0; for (let i = 0; i < s.px.length; i += 3) n += luma(s.px, i) < 8; return n / (s.px.length / 3) * 100; });
+    const mid = frames[at(6)], dark = preDark ? Array.from(preDark) : frames.map(s => {
+      const stride = s.stride ?? 3, px = s.px;
+      let n = 0;
+      for (let i = 0; i < px.length; i += stride) n += luma(px, i) < 8;
+      return n / (s.w * s.h) * 100;
+    });
     lines.push(`brightness ${Math.round(median(bright))} of 100; ${pct(median(dark))} of the picture is black`);
     const c = [[0, 0.33], [0.33, 0.67], [0.67, 1]].map(([a, b]) => textContrast(mid, a, b));
     lines.push(`text over it, contrast (4.5 reads well): white ${c.map(x => x.white.toFixed(1)).join(' / ')}, black ${c.map(x => x.black.toFixed(1)).join(' / ')} (top / middle / bottom)`);
