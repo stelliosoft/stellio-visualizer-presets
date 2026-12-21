@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { CACHE, Engine, FPS, RATE, download, writeWhole } from './engine.mjs';
+import { CACHE, Engine, FPS, RATE, writeWhole } from './engine.mjs';
+import { download, step } from './progress.mjs';
 import { Sheet, moved, movedGain, thumb } from './sheet.mjs';
 
 const MUSIC = 10, PAUSE = 10; // seconds: the music, then a pause (--pause long), play, a new track a second later (--play: later); past END (--at) the first one again
@@ -107,11 +108,15 @@ function decode(args, what) {
 async function readTrack(name, start, seconds) {
   let file = name;
   if (!fs.existsSync(name)) {
-    const site = 'https://stellio.ru', list = JSON.parse(await download(`${site}/visualizer/studio/tracks/manifest.json`, b => b[0] === 0x5b));
+    const site = 'https://stellio.ru', list = JSON.parse(await download(`${site}/visualizer/studio/tracks/manifest.json`, b => b[0] === 0x5b, { what: 'the list of Studio tracks', extra: '--audio <a file of yours> needs no network' }));
     const hit = list.find(t => `${t.id} ${t.title}`.toLowerCase().includes(name.toLowerCase()));
     if (!hit) throw new Error(`--audio ${name}: no such file or Studio track (${list.map(t => `${t.title}: ${t.genre}`).join(', ')})`);
     file = path.join(CACHE, `${hit.id}.mp3`);
-    if (!fs.existsSync(file)) writeWhole(file, await download(new URL(hit.url, site), b => b[0] !== 0x3c));
+    if (!fs.existsSync(file)) {
+      const end = step(`downloading the Studio track "${hit.title}"`);
+      writeWhole(file, await download(String(new URL(hit.url, site)), b => b[0] !== 0x3c, { what: `the Studio track "${hit.title}"`, extra: '--audio <a file of yours> needs no network' }));
+      end();
+    }
   }
   const b = decode(['-ss', String(start), ...(seconds ? ['-t', String(seconds)] : []), '-i', file, '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], '--audio');
   if (b.length < 8 * RATE) throw new Error(`--audio ${name}: no sound from ${start} s on`);
@@ -301,6 +306,7 @@ export async function preview(stvis, out, o) {
   const cover = readCover(o.cover ?? 'color'), e = await Engine.open(stvis, o), lines = [], whole = [];
   e.passes = o.passes;
   e.tier = o.tier;
+  step(`rendering at ${o.width}x${o.height} on ${e.gpuName}`, e.beat); // the frame count goes on until the process ends
   const [x0, y0, side] = coverAt(o.width, o.height), light = over && o.over === 'light';
   const track1 = { ...SONG, ...o.track, ...(o.song && { length }) }, song = readSong(o.lyrics ?? 'words', e.Text, o.song ? length : 60);
   const pos = t => (o.song || t < PAUSE ? t : t < PLAY ? PAUSE : t < NEXT ? t - (PLAY - PAUSE) : t - (t < BACK ? NEXT : BACK));

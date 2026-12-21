@@ -6,19 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { canvasMaker } from './node.mjs';
+import { download, step, within } from './progress.mjs';
 
 export const STUDIO = process.env.STVIS_STUDIO ?? 'https://stellio.ru/visualizer/studio/';
 export const FPS = 60, RATE = 48000, AHEAD = 0.15 * RATE, WINDOW = 2048 + 1024 + AHEAD;
 const STATE_FLOATS = 64; // more than StvisFrameState has: a field the engine adds reads 0 until this file sets it
 
 export const CACHE = path.join(os.homedir(), '.cache', 'stvis-pack');
-
-/** A whole download or an error: a login page or half a file never reaches the cache. */
-export async function download(url, good) {
-  const r = await fetch(url), b = Buffer.from(await r.arrayBuffer());
-  if (!r.ok || !good(b)) throw new Error(`${url}: ${r.ok ? 'not the file asked for' : `HTTP ${r.status}`}`);
-  return b;
-}
 
 /** Writes a file under another name first: a run beside this one never reads half of it. */
 export function writeWhole(file, data) {
@@ -30,17 +24,23 @@ export function writeWhole(file, data) {
 /** The Studio's live engine, asked for again after an hour; offline, the last one. */
 async function engineDir(dir) {
   if (dir) return dir;
-  const latest = path.join(CACHE, 'engine2', 'latest'), age = Date.now() - (fs.statSync(latest, { throwIfNoEntry: false })?.mtimeMs ?? 0);
-  if (age > 3600e3) {
+  const latest = path.join(CACHE, 'engine2', 'latest'), mtime = fs.statSync(latest, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  if (Date.now() - mtime > 3600e3) {
+    const end = step(`downloading the Studio's engine from ${STUDIO}`);
     try {
       const text = b => b[0] !== 0x3c; // '<': a web page
       const files = { 'stvis_web.js': text, 'stvis_web.wasm': b => b.readUInt32LE(0) === 0x6d736100, 'palette.js': text, 'text.js': text };
-      const got = await Promise.all(Object.entries(files).map(async ([f, good]) => [f, await download(STUDIO + f, good)]));
+      const extra = `or set STVIS_STUDIO to another copy of the Studio, or pass --engine <folder> holding ${Object.keys(files).join(', ')}`;
+      const got = [];
+      for (const [f, good] of Object.entries(files)) got.push([f, await download(STUDIO + f, good, { what: `the Studio's engine (${f})`, extra })]);
       const id = crypto.createHash('sha256').update(Buffer.concat(got.map(([, b]) => b))).digest('hex').slice(0, 12);
       for (const [f, b] of got) writeWhole(path.join(CACHE, 'engine2', id, f), b);
       writeWhole(latest, id);
     } catch (e) {
-      if (!fs.existsSync(latest)) throw new Error(`the Studio's engine did not download: ${e.message}`);
+      if (!mtime) throw e;
+      console.error(`warning: the Studio's engine did not update, so this run uses the one from ${new Date(mtime).toISOString().slice(0, 10)}: ${e.message}`);
+    } finally {
+      end();
     }
   }
   return path.join(CACHE, 'engine2', fs.readFileSync(latest, 'utf8'));
@@ -99,12 +99,13 @@ export class Engine {
     try { webgpu = await import('webgpu'); } catch (e) { throw new Error(`the \`webgpu\` package does not load (npm install webgpu): ${e.message}`); }
     Object.assign(globalThis, webgpu.globals);
     const gpu = globalThis.__dawn = webgpu.create(['disable-dawn-features=timestamp_quantization']); // Dawn crashes once it is collected
-    const adapter = await gpu.requestAdapter();
+    const gpuWait = what => `no answer from the GPU in 30 s (${what}): another program may hold it; retry, or run on a machine with a GPU`;
+    const adapter = await within(gpu.requestAdapter(), 30e3, gpuWait('requestAdapter'));
     if (!adapter) throw new Error('no GPU for WebGPU (Linux without one: install a software Vulkan, e.g. mesa-vulkan-drivers)');
     const e = new Engine();
     e.gpuName = adapter.info?.description || adapter.info?.device || adapter.info?.vendor || 'GPU';
     e.clocked = adapter.features.has('timestamp-query');
-    e.device = await adapter.requestDevice({ requiredFeatures: e.clocked ? ['timestamp-query'] : [] });
+    e.device = await within(adapter.requestDevice({ requiredFeatures: e.clocked ? ['timestamp-query'] : [] }), 30e3, gpuWait('requestDevice'));
     e.gpuErrors = new Set();
     e.device.addEventListener('uncapturederror', ev => { ev.preventDefault(); e.gpuErrors.add(ev.error.message); });
     e.beat = watchdog();
@@ -115,7 +116,7 @@ export class Engine {
     e.Palette = scope.StvisPalette;
     e.Text = scope.StvisText;
     const factory = createRequire(import.meta.url)(path.join(dir, 'stvis_web.js'));
-    e.M = await factory({ preinitializedWebGPUDevice: e.device, printErr: () => {} });
+    e.M = await within(factory({ preinitializedWebGPUDevice: e.device, printErr: () => {} }), 60e3, `the Studio's engine did not start in 60 s (${dir}): delete it and retry`);
     e.check(e.M.ccall('stvis_web_init', 'number', ['string', 'number', 'number', 'number', 'number'], ['#canvas', width, height, 2, 0]));
     e.M._stvis_web_set_quality_tier(tier);
     e.zip = fs.readFileSync(stvis);

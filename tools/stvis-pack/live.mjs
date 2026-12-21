@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { STUDIO } from './engine.mjs';
+import { NET_TIMEOUT } from './progress.mjs';
 
 // In the Studio's page: each build lands on the canvas, a failed one in the Studio's own error line.
 const FEED = `<script type="module">
@@ -29,8 +30,9 @@ export async function live(dir, port, pack) {
         return tell(res);
       }
       if (req.url === '/') return res.writeHead(302, { location: studio.pathname }).end();
-      const r = await fetch(new URL(req.url, studio), { method: req.method, duplex: 'half', body: /GET|HEAD/.test(req.method) ? null : req,
-        headers: Object.fromEntries(['range', 'content-type'].filter(h => req.headers[h]).map(h => [h, req.headers[h]])) });
+      const ac = new AbortController(), limit = setTimeout(() => ac.abort(new Error(`no answer in ${NET_TIMEOUT / 1000} s`)), NET_TIMEOUT);
+      const r = await fetch(new URL(req.url, studio), { method: req.method, duplex: 'half', body: /GET|HEAD/.test(req.method) ? null : req, signal: ac.signal,
+        headers: Object.fromEntries(['range', 'content-type'].filter(h => req.headers[h]).map(h => [h, req.headers[h]])) }).finally(() => clearTimeout(limit));
       const type = r.headers.get('content-type') ?? '';
       const head = Object.fromEntries(['content-type', 'content-range', 'accept-ranges'].filter(h => r.headers.has(h)).map(h => [h, r.headers.get(h)]));
       res.writeHead(r.status, head);
@@ -38,8 +40,10 @@ export async function live(dir, port, pack) {
       else if (r.body) Readable.fromWeb(r.body).on('error', () => res.destroy()).pipe(res);
       else res.end();
     } catch (e) {
+      const why = `${new URL(req.url, studio)}: ${e.cause?.message ?? e.message}`;
+      console.error(`warning: the page asked for ${why} (no network to ${studio.host}? retry, or set STVIS_STUDIO to another copy of the Studio)`);
       if (!res.headersSent) res.writeHead(502);
-      res.end(`${new URL(req.url, studio)}: ${e.cause?.message ?? e.message}`);
+      res.end(why);
     }
   });
   await new Promise((ok, no) => server.on('error', no).listen(port, '127.0.0.1', ok));

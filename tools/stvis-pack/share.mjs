@@ -2,6 +2,7 @@
 // does (its buildPack and powSolution; server stellio-backend StvisShareRoute): a page link anyone opens, 14 days.
 import crypto from 'node:crypto';
 import { unzipSync, zipSync } from './fflate.mjs';
+import { NET_TIMEOUT, request, step, within } from './progress.mjs';
 
 export const SHARE_API = process.env.STVIS_SHARE_API || 'https://stellio.ru/api/visualizer/share';
 const HEADERS = { 'User-Agent': 'stvis-pack' };
@@ -43,20 +44,18 @@ const mb = n => `${(n / 1024 / 1024).toFixed(n < 1024 * 1024 ? 2 : 1)} MB`;
 export async function share(stvis, opts = {}, api = SHARE_API) {
   const { pack } = buildPack(stvis, opts);
   for (let attempt = 0; ; attempt++) { // a 403: the challenge expired or the server restarted, as in the Studio
-    let cfg;
-    try {
-      const r = await fetch(api, { headers: HEADERS, cache: 'no-store' });
-      if (!r.ok && r.status !== 503) throw new ShareError(`stellio.ru answered HTTP ${r.status}: try again later`);
-      cfg = r.ok ? await r.json() : null;
-    } catch (e) {
-      if (e instanceof ShareError) throw e;
-      throw new ShareError(`stellio.ru is not reachable (${e.cause?.code ?? e.cause?.message ?? e.message})`);
-    }
+    const r0 = await request(api, { headers: HEADERS, cache: 'no-store' }, { what: 'the sharing settings', extra: 'or give the person the .stvis file' });
+    if (!r0.ok && r0.status !== 503) throw new ShareError(`stellio.ru answered HTTP ${r0.status}: try again later`);
+    const cfg = r0.ok ? await within(r0.json(), NET_TIMEOUT, `the sharing settings from ${api} stopped coming: retry`) : null;
     if (!cfg?.enabled || !cfg.altcha) throw new ShareError('sharing is off on stellio.ru right now: give the person the .stvis file instead');
     if (stvis.length > cfg.max_preset_bytes) throw new ShareError(`too big: the preset is ${mb(stvis.length)}, a shared one may be ${mb(cfg.max_preset_bytes)}`);
     if (pack.length > cfg.max_bytes) throw new ShareError(`too big: the pack is ${mb(pack.length)}, at most ${mb(cfg.max_bytes)}`);
-    const r = await fetch(`${api}?altcha=${encodeURIComponent(solve(cfg.altcha))}`, { method: 'POST', headers: HEADERS, body: pack });
-    const j = await r.json().catch(() => ({}));
+    const end = step(`uploading ${mb(pack.length)} to ${new URL(api).host}`);
+    const r = await request(`${api}?altcha=${encodeURIComponent(solve(cfg.altcha))}`, { method: 'POST', headers: HEADERS, body: pack },
+      { what: 'the upload', extra: 'or give the person the .stvis file', timeout: 120e3 }).finally(end);
+    const body = await within(r.text(), NET_TIMEOUT, 'the answer to the upload stopped coming: retry');
+    let j = {};
+    try { j = JSON.parse(body); } catch { /* not JSON: its status speaks */ }
     if (r.status === 403 && attempt === 0) continue;
     if (r.ok && j.result === 'ok') return j;
     if (r.status === 429) {

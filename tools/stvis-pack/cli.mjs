@@ -246,7 +246,7 @@ async function runShare(o) {
     if (isDir) await build({ ...o, output: stvis });
     j = await (await import('./share.mjs')).share(new Uint8Array(fs.readFileSync(stvis)), { title: o.title, author: o.author });
   } catch (e) {
-    console.error(`ERROR [E_SHARE] ${e.message}`);
+    console.error(`ERROR [${e.code === 'E_NETWORK' ? e.code : 'E_SHARE'}] ${e.message}`);
     process.exitCode = 1;
     return;
   } finally {

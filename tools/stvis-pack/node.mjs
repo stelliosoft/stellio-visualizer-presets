@@ -8,22 +8,28 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { createPacker, isSourcePath, PackError } from './packer.mjs';
 import SokolShdc from './sokol-shdc/sokol-shdc.mjs';
+import { step } from './progress.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+const NPM_TIMEOUT = 10 * 60e3;
 
 /** The folder of a pinned npm package few presets need (`why`), installed into ~/.cache/stvis-pack on the first call. */
 function fetchedPackage(name, version, why, without) {
   const home = path.join(os.homedir(), '.cache', 'stvis-pack', `${name.split('/').pop()}-${version}`), pkg = path.join(home, 'node_modules', ...name.split('/'));
   if (fs.existsSync(pkg)) return pkg;
-  console.error(`${why}, once, kept in ~/.cache/stvis-pack`);
-  const tmp = `${home}.${process.pid}`;
+  const end = step(`${why}, once, kept in ~/.cache/stvis-pack`), tmp = `${home}.${process.pid}`;
   fs.mkdirSync(tmp, { recursive: true });
-  const npm = spawnSync(`npm install --prefix "${tmp}" --no-audit --no-fund --no-save ${name}@${version}`, { shell: true, encoding: 'utf8' });
+  const npm = spawnSync(`npm install --prefix "${tmp}" --no-audit --no-fund --no-save ${name}@${version}`, { shell: true, encoding: 'utf8', timeout: NPM_TIMEOUT });
   try {
+    if (npm.error?.code === 'ETIMEDOUT' || npm.signal) {
+      throw new PackError('E_NETWORK', `${why}: npm install ${name}@${version} did not finish in ${NPM_TIMEOUT / 60e3} min (${without}): check \`npm ping\` works here (behind a proxy: npm config set proxy), then retry`);
+    }
     if (npm.status !== 0) throw new PackError('E_INTERNAL', `${why}: npm could not (${without}): ${npm.stderr.match(/npm error (?!code|A complete).*/g)?.slice(0, 3).join(' ') ?? npm.stderr.trim()}`);
     if (!fs.existsSync(pkg)) fs.renameSync(tmp, home);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+    end();
   }
   return pkg;
 }
@@ -40,7 +46,10 @@ async function loadClang() {
   if (!clang) {
     const { runClang } = await import(pathToFileURL(createRequire(path.join(clangPackage(), 'package.json')).resolve('@yowasp/clang')).href);
     await runClang(['clang', '--version'], {}, { stdout: null, stderr: null, fetchProgress: () => {} });
-    clang = runClang;
+    clang = async (...a) => {
+      const end = step('compiling update.c (clang)');
+      try { return await runClang(...a); } finally { end(); }
+    };
   }
   return clang;
 }
