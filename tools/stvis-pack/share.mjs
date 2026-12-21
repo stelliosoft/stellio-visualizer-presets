@@ -46,14 +46,14 @@ export async function share(stvis, opts = {}, api = SHARE_API) {
   for (let attempt = 0; ; attempt++) { // a 403: the challenge expired or the server restarted, as in the Studio
     const r0 = await request(api, { headers: HEADERS, cache: 'no-store' }, { what: 'the sharing settings', extra: 'or give the person the .stvis file' });
     if (!r0.ok && r0.status !== 503) throw new ShareError(`stellio.ru answered HTTP ${r0.status}: try again later`);
-    const cfg = r0.ok ? await within(r0.json(), NET_TIMEOUT, `the sharing settings from ${api} stopped coming: retry`) : null;
+    const cfg = r0.ok ? await within(r0.json(), NET_TIMEOUT, `the sharing settings from ${api} stopped coming: retry`, r0.abort) : null;
     if (!cfg?.enabled || !cfg.altcha) throw new ShareError('sharing is off on stellio.ru right now: give the person the .stvis file instead');
     if (stvis.length > cfg.max_preset_bytes) throw new ShareError(`too big: the preset is ${mb(stvis.length)}, a shared one may be ${mb(cfg.max_preset_bytes)}`);
     if (pack.length > cfg.max_bytes) throw new ShareError(`too big: the pack is ${mb(pack.length)}, at most ${mb(cfg.max_bytes)}`);
     const end = step(`uploading ${mb(pack.length)} to ${new URL(api).host}`);
     const r = await request(`${api}?altcha=${encodeURIComponent(solve(cfg.altcha))}`, { method: 'POST', headers: HEADERS, body: pack },
-      { what: 'the upload', extra: 'or give the person the .stvis file', timeout: 120e3 }).finally(end);
-    const body = await within(r.text(), NET_TIMEOUT, 'the answer to the upload stopped coming: retry');
+      { what: 'the upload', extra: 'or give the person the .stvis file', timeout: 120e3 + pack.length / 20 }).finally(end); // 120 s and 50 KB/s up
+    const body = await within(r.text(), NET_TIMEOUT, 'the answer to the upload stopped coming: retry', r.abort);
     let j = {};
     try { j = JSON.parse(body); } catch { /* not JSON: its status speaks */ }
     if (r.status === 403 && attempt === 0) continue;

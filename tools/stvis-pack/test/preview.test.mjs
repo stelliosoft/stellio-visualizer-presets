@@ -29,11 +29,18 @@ test('one that eases to rest says when it rests; a jump into the pause and out o
   const out = lines(f => (f === PAUSE ? 0 : ease(f)));
   assert.match(out, /pause: its first frame changes by \d+\.\d \(a playing frame changes by \d\.\d\): A JUMP INTO THE PAUSE/);
   assert.match(out, /after the pause: at rest 0\.[89]\d s in; nothing visible in its last 0\.5 s/);
-  assert.match(out, /resume: its first frame changes by \d+\.\d: A JUMP OUT OF THE PAUSE/);
+  assert.match(out, /resume: its first frame changes by \d+\.\d, more than any playing frame \(4\.7\): A JUMP OUT OF THE PAUSE \(a warning/);
 });
 
-test('one still moving at the end of the pause says so', () => {
+test('one still moving at the end of the pause says so; a drift nobody sees is no fault', () => {
   assert.match(lines(playing), /after the pause: STILL MOVING after 2\.5 s/);
+  assert.match(lines(f => (f < PAUSE ? playing(f) : 128 + (f % 2))), /after the pause: still drifting after 2\.5 s, unseen/);
+});
+
+test('a resume that changes a frame no more than the playing beats did is no jump', () => {
+  // quiet before the pause, beats of 60 levels earlier: the sound coming back may move as much as a beat
+  const beats = f => (f < PAUSE - FPS ? (f % 30 === 0 ? 200 : 140) : f < PAUSE ? 140 + (f % 2) : f < PLAY ? 140 : 190);
+  assert.match(lines(beats), /resume: its first frame changes by 19\.6\n?$/);
 });
 
 test('a frame nobody looks at leaves out the passes nothing later reads', () => {

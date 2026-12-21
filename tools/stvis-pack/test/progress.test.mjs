@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { download, request } from '../progress.mjs';
+import { download, request, within } from '../progress.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -28,6 +28,16 @@ test('a server that never answers: tried twice, then an error naming the URL and
     await assert.rejects(request(`${s.url}x`, {}, { what: 'the thing', timeout: 200 }),
       e => e.code === 'E_NETWORK' && e.message.includes(`${s.url}x`) && /no answer in 0\.2 s, tried twice/.test(e.message) && /no network to 127\.0\.0\.1/.test(e.message));
     assert.equal(s.count(), 2);
+  } finally { s.close(); }
+});
+
+test('an answer whose body stalls is dropped at its time limit, so nothing keeps the run alive', async () => {
+  let dropped;
+  const s = await serve((req, res) => { res.writeHead(200); res.write('{'); dropped = new Promise(r => req.socket.on('close', r)); });
+  try {
+    const r = await request(s.url, {}, { what: 'the settings' });
+    await assert.rejects(within(r.text(), 200, 'the settings stopped coming', r.abort), /the settings stopped coming/);
+    await dropped;
   } finally { s.close(); }
 });
 

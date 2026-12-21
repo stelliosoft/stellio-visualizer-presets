@@ -571,7 +571,9 @@ function findings(lines, { alone, cov, calm, frames, change, rows, found, cover,
  * picture takes to come to rest and what still moves at the end of the pause.
  */
 export function pauseLines(lines, frames, change) {
-  const p = at(PAUSE), q = at(PLAY), playing = median(change.slice(p - FPS / 2, p)), jump = c => c > Math.max(1.5, 4 * playing);
+  const p = at(PAUSE), q = at(PLAY), playing = median(change.slice(p - FPS / 2, p));
+  // the sound alone may change a frame as much as any playing frame changed
+  const most = Math.max(0, ...change.slice(FPS / 2, p)), jump = c => c > Math.max(1.5, 4 * playing, most);
   const was = `a playing frame changes by ${playing.toFixed(1)}`;
   lines.push(`pause: its first frame changes by ${change[p].toFixed(1)} (${was})${jump(change[p]) ? ': A JUMP INTO THE PAUSE, ease into it' : ''}`);
   const rest = f => compare(frames[f], frames[Math.min(f + at(0.25), q - 1)]).change < 0.1; // still for a quarter second
@@ -580,6 +582,9 @@ export function pauseLines(lines, frames, change) {
   const held = compare(frames[p - 1], frames[q - 1]).change;
   if (playing > 0.3 && settled - p < at(0.25)) {
     lines.push(`after the pause: FROZE AT ONCE, at rest ${((settled - p) / FPS).toFixed(2)} s in, ${held < 1 ? 'holding the last playing picture' : `${held.toFixed(1)} off the last playing picture`} (a warning: fine when the preset means to hold its last frame; else ease into a paused look)`);
-  } else lines.push(`after the pause: ${rest(q - 1 - at(0.25)) ? `at rest ${((settled - p) / FPS).toFixed(2)} s in` : `STILL MOVING after ${PLAY - PAUSE} s`}; ${effect(compare(frames[q - FPS / 2], frames[q - 1]))} in its last 0.5 s`);
-  lines.push(`resume: its first frame changes by ${change[q].toFixed(1)}${jump(change[q]) ? ': A JUMP OUT OF THE PAUSE, ease out of it' : ''}`);
+  } else {
+    const end = compare(frames[q - FPS / 2], frames[q - 1]);
+    lines.push(`after the pause: ${rest(q - 1 - at(0.25)) ? `at rest ${((settled - p) / FPS).toFixed(2)} s in` : end.share < 1 ? `still drifting after ${PLAY - PAUSE} s, unseen` : `STILL MOVING after ${PLAY - PAUSE} s`}; ${effect(end)} in its last 0.5 s`);
+  }
+  lines.push(`resume: its first frame changes by ${change[q].toFixed(1)}${jump(change[q]) ? `, more than any playing frame (${most.toFixed(1)}): A JUMP OUT OF THE PAUSE (a warning: the sound comes back at full at once; ease out of it unless the hit is meant)` : ''}`);
 }

@@ -102,8 +102,10 @@ export function shaderCache(dir) {
     misses: 0,
     get(key) {
       let kept;
-      try { kept = JSON.parse(fs.readFileSync(file(key), 'utf8')); } catch { this.misses++; return undefined; } // none, or half of one
-      fs.utimesSync(file(key), new Date(), new Date());
+      try { // none, half of one, or one another run just pruned
+        kept = JSON.parse(fs.readFileSync(file(key), 'utf8'));
+        fs.utimesSync(file(key), new Date(), new Date());
+      } catch { this.misses++; return undefined; }
       this.hits++;
       return Object.fromEntries(Object.entries(kept).map(([f, v]) => [f, typeof v === 'string' ? v : new Uint8Array(Buffer.from(v.bytes, 'base64'))]));
     },

@@ -12,10 +12,10 @@ if (PROXY && !process.env.NODE_USE_ENV_PROXY) http.setGlobalProxyFromEnv?.();
 export const NET_TIMEOUT = 30e3;
 const RETRY_AFTER = 2e3;
 
-/** Rejects with `what` when the promise takes longer than ms. */
-export function within(promise, ms, what) {
+/** Rejects with `what` when the promise takes longer than ms, calling `abort` (dropping the socket that keeps the run alive). */
+export function within(promise, ms, what, abort) {
   let timer;
-  return Promise.race([promise, new Promise((_, no) => { timer = setTimeout(() => no(new Error(what)), ms); })]).finally(() => clearTimeout(timer));
+  return Promise.race([promise, new Promise((_, no) => { timer = setTimeout(() => { abort?.(); no(new Error(what)); }, ms); })]).finally(() => clearTimeout(timer));
 }
 
 /** A progress line on stderr, after the seconds since the start: `[2.4s] text`. */

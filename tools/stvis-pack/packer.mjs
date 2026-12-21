@@ -419,6 +419,9 @@ export function createPacker(deps) {
   let shdc = null, seq = 0;
   const shdcLog = { out: '', err: '' };
   async function runShdc(name, src, langs, defines) {
+    const args = ['-l', langs.map(l => l[0]).join(':'), '-f', 'bare', ...(defines.length ? [`--defines=${defines.join(':')}`] : [])];
+    const key = deps.shaderCache && JSON.stringify([name, src, args]), kept = key && deps.shaderCache.get(key);
+    if (kept) return { ok: true, files: kept };
     if (!shdc) {
       shdc = await deps.shdcFactory({
         instantiateWasm: (imports, ok) => { WebAssembly.instantiate(deps.shdcModule, imports).then(i => ok(i, deps.shdcModule)); return {}; },
@@ -426,9 +429,6 @@ export function createPacker(deps) {
         printErr: s => { shdcLog.err += s + '\n'; },
       });
     }
-    const args = ['-l', langs.map(l => l[0]).join(':'), '-f', 'bare', ...(defines.length ? [`--defines=${defines.join(':')}`] : [])];
-    const key = deps.shaderCache && JSON.stringify([name, src, args]), kept = key && deps.shaderCache.get(key);
-    if (kept) return { ok: true, files: kept };
     shdcLog.out = shdcLog.err = '';
     const dir = `/w${seq++}`;
     shdc.FS.mkdir(dir);
