@@ -53,3 +53,16 @@ test('a frame nobody looks at leaves out the passes nothing later reads', () => 
     { compute: 'move' }, { target: 'light', reads: [] }, { target: 'trail', reads: ['trail:prev', 'light'] }, { target: 'screen', reads: ['trail'] }] };
   assert.deepEqual([...idlePasses(trail)], [3]);
 });
+
+test('a draft at 30 fps tells the freeze too, though its frames rest a step later', async () => {
+  const { setFps } = await import('../engine.mjs');
+  setFps(30);
+  try {
+    timeline(2.5, 1);
+    const p = 10 * 30, q = 12.5 * 30, level = f => playing(f < p + 8 ? f : f < q ? p + 8 : f); // still 0.27 s in, as a frozen preset at 30 fps
+    const frames = Array.from({ length: 14 * 30 }, (_, f) => ({ w: 4, h: 4, px: new Uint8Array(48).fill(level(f)) }));
+    const out = [];
+    pauseLines(out, frames, frames.map((s, f) => (f ? Math.abs(s.px[0] - frames[f - 1].px[0]) / 2.55 : 0)));
+    assert.match(out.join('\n'), /after the pause: FROZE AT ONCE, at rest 0\.27 s in/);
+  } finally { setFps(60); }
+});

@@ -580,7 +580,7 @@ export function pauseLines(lines, frames, change) {
   let settled = q - 1;
   while (settled > p && rest(settled - 1)) settled--;
   const held = compare(frames[p - 1], frames[q - 1]).change;
-  if (playing > 0.3 && settled - p < at(0.25)) {
+  if (playing > 0.3 && settled - p < at(0.3)) {
     lines.push(`after the pause: FROZE AT ONCE, at rest ${((settled - p) / FPS).toFixed(2)} s in, ${held < 1 ? 'holding the last playing picture' : `${held.toFixed(1)} off the last playing picture`} (a warning: fine when the preset means to hold its last frame; else ease into a paused look)`);
   } else {
     const end = compare(frames[q - FPS / 2], frames[q - 1]);
