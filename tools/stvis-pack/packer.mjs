@@ -418,10 +418,7 @@ export function createPacker(deps) {
   // One sokol-shdc instance for every shader (a fresh one per call costs ~70 MB until GC); dropped after a crash.
   let shdc = null, seq = 0;
   const shdcLog = { out: '', err: '' };
-  async function runShdc(name, src, langs, defines) {
-    const args = ['-l', langs.map(l => l[0]).join(':'), '-f', 'bare', ...(defines.length ? [`--defines=${defines.join(':')}`] : [])];
-    const key = deps.shaderCache && JSON.stringify([name, src, args]), kept = key && deps.shaderCache.get(key);
-    if (kept) return { ok: true, files: kept };
+  async function runShdcSingle({ name, src, args }) {
     if (!shdc) {
       const { shdcFactory, shdcModule } = deps.shdcFactory ? deps : await deps.loadShdc();
       shdc = await shdcFactory({
@@ -457,8 +454,14 @@ export function createPacker(deps) {
       shdc.FS.rmdir(dir);
     }
     if (code !== 0) return { ok: false, log: (shdcLog.err + shdcLog.out).replaceAll(`${dir}/`, '') };
-    if (key) deps.shaderCache.set(key, out);
     return { ok: true, files: out };
+  }
+
+  async function runJobs(jobs) {
+    if (deps.runShdcBatch && jobs.length > 1) return deps.runShdcBatch(jobs);
+    const out = [];
+    for (const j of jobs) out.push(await runShdcSingle(j));
+    return out;
   }
 
   // "<path>:<line>:<col>: error: msg" in the combined file → the user's file and line.
@@ -485,21 +488,44 @@ export function createPacker(deps) {
     return diags;
   }
 
-  async function compileShader(name, userPieces, files, langs, defines = []) {
-    const pieces = withWgslSafeNames(userPieces);
-    let { src, map } = assemble(pieces);
-    let r = await runShdc(name, src, langs, defines);
-    if (!r.ok && /no matching overload for 'operator (>>|<<) /.test(r.log)) {
-      ({ src, map } = assemble(withUnsignedShifts(pieces)));
-      const again = await runShdc(name, src, langs, defines);
-      if (again.ok) r = again;
+  async function compileBatch(specs, files) {
+    const items = specs.map(({ name, userPieces, langs, defines = [] }) => {
+      const pieces = withWgslSafeNames(userPieces);
+      const { src, map } = assemble(pieces);
+      const args = ['-l', langs.map(l => l[0]).join(':'), '-f', 'bare', ...(defines.length ? [`--defines=${defines.join(':')}`] : [])];
+      const key = deps.shaderCache && JSON.stringify([name, src, args]);
+      const kept = key && deps.shaderCache.get(key);
+      return { name, pieces, src, map, args, key, res: kept ? { ok: true, files: kept } : null, cached: !!kept };
+    });
+    const misses = items.filter(it => !it.res);
+    if (misses.length) {
+      // Longest jobs first (multi-target render langs & larger shaders) so the worker pool finishes evenly.
+      const order = misses.map((it, i) => ({ it, i, w: it.src.length * (it.args[1].includes(':') ? 1.5 : 1) }))
+        .sort((a, b) => b.w - a.w);
+      const ran = await runJobs(order.map(({ it: { name, src, args } }) => ({ name, src, args })));
+      order.forEach(({ it }, i) => { it.res = ran[i]; });
+      const retries = misses.filter(it => !it.res.ok && /no matching overload for 'operator (>>|<<) /.test(it.res.log));
+      if (retries.length) {
+        const retryAssembled = retries.map(it => assemble(withUnsignedShifts(it.pieces)));
+        const retried = await runJobs(retries.map((it, i) => ({ name: it.name, src: retryAssembled[i].src, args: it.args })));
+        retries.forEach((it, i) => {
+          if (retried[i].ok) {
+            it.res = retried[i];
+            it.map = retryAssembled[i].map;
+          }
+        });
+      }
+      for (const it of misses) if (it.res.ok && it.key) deps.shaderCache.set(it.key, it.res.files);
     }
-    if (r.ok) return r.files;
-    const userFiles = [...new Set(map.filter(Boolean).map(([f]) => f))];
-    const own = pieces.filter(p => typeof p !== 'string');
-    const diags = shaderDiagnostics(r.log, map, own[own.length - 1].map[0][0]);
-    for (const f of userFiles) diags.push(...shaderHints(f, text(files[f])));
-    throw new PackError('E_SHADER_COMPILE', `sokol-shdc failed for '${name}':\n${r.log}`, diags);
+    for (const it of items) {
+      if (it.res.ok) continue;
+      const userFiles = [...new Set(it.map.filter(Boolean).map(([f]) => f))];
+      const own = it.pieces.filter(p => typeof p !== 'string');
+      const diags = shaderDiagnostics(it.res.log, it.map, own[own.length - 1].map[0][0]);
+      for (const f of userFiles) diags.push(...shaderHints(f, text(files[f])));
+      throw new PackError('E_SHADER_COMPILE', `sokol-shdc failed for '${it.name}':\n${it.res.log}`, diags);
+    }
+    return items.map(it => it.res.files);
   }
 
   function renderPieces(vsFile, fsFile, files) {
@@ -603,6 +629,7 @@ export function createPacker(deps) {
 
     t0 = performance.now();
     const passes = manifest.passes;
+    const renderSpecs = [], computeSpecs = [], batch = [];
     for (const shd of [...new Set(passes.filter(p => !('compute' in p)).map(p => p.shader))].sort()) {
       let fsFile = `shaders/${shd}.frag.glsl`;
       if (!(fsFile in files)) {
@@ -611,8 +638,23 @@ export function createPacker(deps) {
       }
       const vsFile = `shaders/${shd}.vert.glsl` in files ? `shaders/${shd}.vert.glsl` : null;
       const pieces = renderPieces(vsFile, fsFile, files);
-      const out = { ...await compileShader(shd, pieces, files, RENDER_LANGS),
-        ...await compileShader(shd, pieces, files, SPIRV_LANGS, SPIRV_DEFINES) };
+      const idx = batch.length;
+      batch.push({ name: shd, userPieces: pieces, langs: RENDER_LANGS },
+        { name: shd, userPieces: pieces, langs: SPIRV_LANGS, defines: SPIRV_DEFINES });
+      renderSpecs.push({ shd, fsFile, idx });
+    }
+    for (const shd of [...new Set(passes.filter(p => 'compute' in p).map(p => p.compute))].sort()) {
+      const csFile = `shaders/${shd}.comp.glsl`;
+      if (!(csFile in files)) fail('E_SHADER_COMPILE', `Missing compute shader ${csFile}`, csFile);
+      const pieces = ['@cs cs', preludes.comp, expandIncludes(csFile, files), '@end', '', '@program prog cs', ''];
+      const idx = batch.length;
+      batch.push({ name: shd, userPieces: pieces, langs: COMPUTE_LANGS },
+        { name: shd, userPieces: pieces, langs: SPIRV_LANGS, defines: SPIRV_DEFINES });
+      computeSpecs.push({ shd, csFile, idx });
+    }
+    const compiled = await compileBatch(batch, files);
+    for (const { shd, fsFile, idx } of renderSpecs) {
+      const out = { ...compiled[idx], ...compiled[idx + 1] };
       for (const [lang, ext] of [...RENDER_LANGS, ...SPIRV_LANGS]) {
         for (const [stg, outStg] of [['vertex', 'vert'], ['fragment', 'frag']]) {
           let code = out[`${shd}_prog_${lang}_${stg}${SHDC_SUFFIX[lang]}`];
@@ -622,12 +664,8 @@ export function createPacker(deps) {
         }
       }
     }
-    for (const shd of [...new Set(passes.filter(p => 'compute' in p).map(p => p.compute))].sort()) {
-      const csFile = `shaders/${shd}.comp.glsl`;
-      if (!(csFile in files)) fail('E_SHADER_COMPILE', `Missing compute shader ${csFile}`, csFile);
-      const pieces = ['@cs cs', preludes.comp, expandIncludes(csFile, files), '@end', '', '@program prog cs', ''];
-      const out = { ...await compileShader(shd, pieces, files, COMPUTE_LANGS),
-        ...await compileShader(shd, pieces, files, SPIRV_LANGS, SPIRV_DEFINES) };
+    for (const { shd, csFile, idx } of computeSpecs) {
+      const out = { ...compiled[idx], ...compiled[idx + 1] };
       for (const [lang, ext] of [...COMPUTE_LANGS, ...SPIRV_LANGS]) {
         let code = out[`${shd}_prog_${lang}_compute${SHDC_SUFFIX[lang]}`];
         if (lang === 'metal_macos') code = normalizeMslSlots(code, CANONICAL_TEX_SLOTS);

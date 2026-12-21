@@ -147,11 +147,67 @@ function loadShdc() {
   ]).then(([shdcFactory, shdcModule]) => ({ shdcFactory, shdcModule })));
 }
 
+let shdcModulePromise = null;
+const loadShdcModule = () => (shdcModulePromise ??= WebAssembly.compile(fs.readFileSync(SHDC_WASM)));
+
+const SHDC_WORKER = new URL('./shdc_worker.mjs', import.meta.url);
+const MAX_SHDC_WORKERS = Math.min(Math.max(1, os.availableParallelism?.() ?? os.cpus().length), 6);
+const shdcPool = [];
+
+/** Compiles a batch of cache-missed sokol-shdc jobs in parallel across worker threads (reused within the process). */
+async function runShdcBatch(jobs) {
+  if (!jobs.length) return [];
+  const shdcModule = await loadShdcModule();
+  const want = Math.min(jobs.length, MAX_SHDC_WORKERS);
+  while (shdcPool.length < want) {
+    const w = new Worker(SHDC_WORKER, { workerData: { shdcModule }, execArgv: [] });
+    const slot = { w, busy: false, pending: null };
+    w.on('message', msg => {
+      const cb = slot.pending;
+      slot.pending = null;
+      slot.busy = false;
+      w.unref();
+      cb?.(msg);
+    });
+    w.on('error', err => {
+      const idx = shdcPool.indexOf(slot);
+      if (idx >= 0) shdcPool.splice(idx, 1);
+      const cb = slot.pending;
+      slot.pending = null;
+      slot.busy = false;
+      w.unref();
+      cb?.({ ok: false, log: err?.message ?? String(err) });
+    });
+    w.unref();
+    shdcPool.push(slot);
+  }
+  const results = new Array(jobs.length);
+  let next = 0, done = 0;
+  return new Promise(resolve => {
+    const feed = slot => {
+      if (next >= jobs.length) return;
+      const i = next++;
+      slot.busy = true;
+      slot.w.ref();
+      slot.pending = res => {
+        results[i] = res;
+        if (++done === jobs.length) resolve(results);
+        else feed(slot);
+      };
+      slot.w.postMessage({ id: i, ...jobs[i] });
+    };
+    for (const slot of shdcPool) {
+      if (!slot.busy && next < jobs.length) feed(slot);
+    }
+  });
+}
+
 /** The packer as the CLI runs it; deps replace its parts (shaderCache: null compiles every shader). */
 export async function nodePacker(deps = {}) {
   const rd = f => fs.readFileSync(path.join(here, f), 'utf8');
   return createPacker({
     loadShdc,
+    runShdcBatch,
     loadClang,
     slowestCallMs,
     prelude: Object.fromEntries(['common', 'vert', 'frag', 'comp'].map(s => [s, rd(`prelude/stvis_prelude.${s}.glsl`)])),
