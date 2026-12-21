@@ -408,7 +408,9 @@ export function zipStage(stage) {
  * deps: {
  *   shdcFactory: the emscripten factory of sokol-shdc.mjs, shdcModule: its compiled WebAssembly.Module,
  *   loadClang: async () => runClang (YoWASP; called only for a preset with update.c),
- *   prelude: {common, vert, frag, comp} GLSL text, abiHeader: stvis_abi.h text }
+ *   prelude: {common, vert, frag, comp} GLSL text, abiHeader: stvis_abi.h text,
+ *   shaderCache: optional {get(key) → files | undefined, set(key, files)}: a sokol-shdc run's output by its whole input
+ *     (the source with its includes and the prelude, the languages, the defines); the compiler's version is the cache's }
  */
 export function createPacker(deps) {
   const preludes = Object.fromEntries(['vert', 'frag', 'comp'].map(s => [s, deps.prelude[s].replace('// @stvis_common', deps.prelude.common)]));
@@ -424,6 +426,9 @@ export function createPacker(deps) {
         printErr: s => { shdcLog.err += s + '\n'; },
       });
     }
+    const args = ['-l', langs.map(l => l[0]).join(':'), '-f', 'bare', ...(defines.length ? [`--defines=${defines.join(':')}`] : [])];
+    const key = deps.shaderCache && JSON.stringify([name, src, args]), kept = key && deps.shaderCache.get(key);
+    if (kept) return { ok: true, files: kept };
     shdcLog.out = shdcLog.err = '';
     const dir = `/w${seq++}`;
     shdc.FS.mkdir(dir);
@@ -432,8 +437,7 @@ export function createPacker(deps) {
     // emscripten's exit() under Node also sets process.exitCode: a failed shader must not fail the CLI process.
     const proc = globalThis.process, exitCode = proc?.exitCode;
     try {
-      code = shdc.callMain(['-i', `${dir}/${name}.glsl`, '-o', `${dir}/${name}`, '-l', langs.map(l => l[0]).join(':'), '-f', 'bare',
-        ...(defines.length ? [`--defines=${defines.join(':')}`] : [])]);
+      code = shdc.callMain(['-i', `${dir}/${name}.glsl`, '-o', `${dir}/${name}`, ...args]);
     } catch (e) {
       code = e?.status ?? 1;
       shdc = null;
@@ -452,6 +456,7 @@ export function createPacker(deps) {
       shdc.FS.rmdir(dir);
     }
     if (code !== 0) return { ok: false, log: (shdcLog.err + shdcLog.out).replaceAll(`${dir}/`, '') };
+    if (key) deps.shaderCache.set(key, out);
     return { ok: true, files: out };
   }
 

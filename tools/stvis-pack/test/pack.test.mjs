@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync } from '../fflate.mjs';
 import { PackError, validateManifest } from '../packer.mjs';
-import { nodePacker, readTree } from '../node.mjs';
+import { nodePacker, readTree, shaderCache } from '../node.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const presetsDir = path.join(here, '..', '..', '..', 'presets');
@@ -23,7 +23,10 @@ const presetIds = () => fs.readdirSync(presetsDir).sort().flatMap(pack =>
       .filter(id => fs.existsSync(path.join(presetsDir, pack, id, 'manifest.json'))).map(id => `${pack}/${id}`)
     : []);
 const expectedPath = path.join(here, 'expected.json');
-const packer = await nodePacker();
+// a fresh shader cache: every first pack compiles, every second one ("same bytes twice") comes from the cache
+const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stvis_shaders_'));
+process.on('exit', () => fs.rmSync(cacheDir, { recursive: true, force: true }));
+const packer = await nodePacker({ shaderCache: shaderCache(cacheDir) });
 const sha = b => crypto.createHash('sha256').update(b).digest('hex').slice(0, 16);
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -264,4 +267,19 @@ test('--verify names the GLSL line of a word WebGPU refuses, before the headless
   assert.equal(r.status, 1);
   const line = src.split('\n').findIndex(l => /float target/.test(l)) + 1;
   assert.match(r.stderr, new RegExp(`${f}:${line}:0: error: 'target' is a WGSL \\(WebGPU\\) reserved word: rename it`));
+});
+
+test('the shader cache gives the compiled bytes back and recompiles only an edited program', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stvis_cache_test_')), cache = shaderCache(dir), p = await nodePacker({ shaderCache: cache });
+  try {
+    const files = readTree(path.join(presetsDir, 'classic', 'spectrum_bars')), programs = new Set(JSON.parse(dec.decode(files['manifest.json'])).passes.map(x => x.shader)).size;
+    const first = await p.pack(files);
+    assert.deepEqual({ hits: cache.hits, misses: cache.misses }, { hits: 0, misses: 2 * programs }); // each program twice: the render languages, then SPIR-V
+    assert.deepEqual((await p.pack(files)).stage, first.stage);
+    assert.deepEqual({ hits: cache.hits, misses: cache.misses }, { hits: 2 * programs, misses: 2 * programs });
+    const frag = Object.keys(files).find(f => /^shaders\/.*\.frag\.glsl$/.test(f));
+    const edited = await p.pack({ ...files, [frag]: enc.encode(`${dec.decode(files[frag])}\n// an edit\n`) });
+    assert.equal(cache.misses, 2 * programs + 2);
+    assert.notDeepEqual(edited.stage[`src/${frag}`], first.stage[`src/${frag}`]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

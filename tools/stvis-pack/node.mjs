@@ -1,5 +1,6 @@
 // The packer's Node wiring: sokol-shdc from this folder, clang fetched for the first update.c, a preset folder as a file map.
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -84,8 +85,39 @@ export function slowestCallMs(wasm, instances) {
   });
 }
 
+const SHDC_WASM = path.join(here, 'sokol-shdc', 'sokol-shdc.wasm');
+
+/**
+ * sokol-shdc's output by its input and this sokol-shdc, one JSON file each in `dir`; a file unused for 30 days goes.
+ * hits and misses count the runs.
+ */
+export function shaderCache(dir) {
+  const version = crypto.createHash('sha256').update(fs.readFileSync(SHDC_WASM)).digest(), file = key => path.join(dir, `${crypto.createHash('sha256').update(version).update(key).digest('hex').slice(0, 40)}.json`);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of fs.readdirSync(dir)) {
+    if (Date.now() - (fs.statSync(path.join(dir, f), { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 30 * 864e5) fs.rmSync(path.join(dir, f), { force: true });
+  }
+  return {
+    hits: 0,
+    misses: 0,
+    get(key) {
+      let kept;
+      try { kept = JSON.parse(fs.readFileSync(file(key), 'utf8')); } catch { this.misses++; return undefined; } // none, or half of one
+      fs.utimesSync(file(key), new Date(), new Date());
+      this.hits++;
+      return Object.fromEntries(Object.entries(kept).map(([f, v]) => [f, typeof v === 'string' ? v : new Uint8Array(Buffer.from(v.bytes, 'base64'))]));
+    },
+    set(key, files) {
+      const tmp = `${file(key)}.${process.pid}`;
+      fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(Object.entries(files).map(([f, v]) => [f, typeof v === 'string' ? v : { bytes: Buffer.from(v).toString('base64') }]))));
+      fs.renameSync(tmp, file(key));
+    },
+  };
+}
+
+/** The packer as the CLI runs it; deps replace its parts (shaderCache: null compiles every shader). */
 export async function nodePacker(deps = {}) {
-  const shdcModule = await WebAssembly.compile(fs.readFileSync(path.join(here, 'sokol-shdc', 'sokol-shdc.wasm')));
+  const shdcModule = await WebAssembly.compile(fs.readFileSync(SHDC_WASM));
   const rd = f => fs.readFileSync(path.join(here, f), 'utf8');
   return createPacker({
     shdcFactory: SokolShdc,
@@ -94,6 +126,7 @@ export async function nodePacker(deps = {}) {
     slowestCallMs,
     prelude: Object.fromEntries(['common', 'vert', 'frag', 'comp'].map(s => [s, rd(`prelude/stvis_prelude.${s}.glsl`)])),
     abiHeader: rd('include/stvis_abi.h'),
+    shaderCache: 'shaderCache' in deps ? deps.shaderCache : shaderCache(path.join(os.homedir(), '.cache', 'stvis-pack', 'shaders')),
     ...deps,
   });
 }
