@@ -406,7 +406,8 @@ export function zipStage(stage) {
 
 /**
  * deps: {
- *   shdcFactory: the emscripten factory of sokol-shdc.mjs, shdcModule: its compiled WebAssembly.Module,
+ *   shdcFactory: the emscripten factory of sokol-shdc.mjs, shdcModule: its compiled WebAssembly.Module; or
+ *   runShdcBatch: async jobs [{name, src, args}] → [{ok, files | log}] (the CLI's worker threads, each bounded in time),
  *   loadClang: async () => runClang (YoWASP; called only for a preset with update.c),
  *   prelude: {common, vert, frag, comp} GLSL text, abiHeader: stvis_abi.h text,
  *   shaderCache: optional {get(key) → files | undefined, set(key, files)}: a sokol-shdc run's output by its whole input
@@ -420,7 +421,7 @@ export function createPacker(deps) {
   const shdcLog = { out: '', err: '' };
   async function runShdcSingle({ name, src, args }) {
     if (!shdc) {
-      const { shdcFactory, shdcModule } = deps.shdcFactory ? deps : await deps.loadShdc();
+      const { shdcFactory, shdcModule } = deps;
       shdc = await shdcFactory({
         instantiateWasm: (imports, ok) => { WebAssembly.instantiate(shdcModule, imports).then(i => ok(i, shdcModule)); return {}; },
         print: s => { shdcLog.out += s + '\n'; },
@@ -458,7 +459,7 @@ export function createPacker(deps) {
   }
 
   async function runJobs(jobs) {
-    if (deps.runShdcBatch && jobs.length > 1) return deps.runShdcBatch(jobs);
+    if (deps.runShdcBatch) return deps.runShdcBatch(jobs);
     const out = [];
     for (const j of jobs) out.push(await runShdcSingle(j));
     return out;

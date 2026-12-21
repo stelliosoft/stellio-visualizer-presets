@@ -18,7 +18,7 @@ const NPM_TIMEOUT = 10 * 60e3;
 function fetchedPackage(name, version, why, without) {
   const home = path.join(os.homedir(), '.cache', 'stvis-pack', `${name.split('/').pop()}-${version}`), pkg = path.join(home, 'node_modules', ...name.split('/'));
   if (fs.existsSync(pkg)) return pkg;
-  const end = step(`${why}, once, kept in ~/.cache/stvis-pack`), tmp = `${home}.${process.pid}`;
+  const end = step(`${why}, once, kept in ~/.cache/stvis-pack`, { limit: NPM_TIMEOUT + 60e3, why: 'npm hangs: check `npm ping` works here, then retry' }), tmp = `${home}.${process.pid}`;
   fs.mkdirSync(tmp, { recursive: true });
   const npm = spawnSync(`npm install --prefix "${tmp}" --no-audit --no-fund --no-save ${name}@${version}`, { shell: true, encoding: 'utf8', timeout: NPM_TIMEOUT });
   try {
@@ -86,29 +86,13 @@ export function slowestCallMs(wasm, instances) {
 
 const SHDC_WASM = path.join(here, 'sokol-shdc', 'sokol-shdc.wasm');
 
-/** SHA-256 of sokol-shdc.wasm, memoised in dir/.shdc-version.json by (size, mtimeMs) so cached builds skip hashing 6 MB. */
-function shdcVersion(dir) {
-  const st = fs.statSync(SHDC_WASM), meta = path.join(dir, '.shdc-version.json');
-  try {
-    const kept = JSON.parse(fs.readFileSync(meta, 'utf8'));
-    if (kept.size === st.size && kept.mtimeMs === st.mtimeMs && typeof kept.sha256 === 'string') return Buffer.from(kept.sha256, 'hex');
-  } catch { /* first run or corrupt */ }
-  const hash = crypto.createHash('sha256').update(fs.readFileSync(SHDC_WASM)).digest();
-  try {
-    const tmp = `${meta}.${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify({ size: st.size, mtimeMs: st.mtimeMs, sha256: hash.toString('hex') }));
-    fs.renameSync(tmp, meta);
-  } catch { /* ignore */ }
-  return hash;
-}
-
 /**
  * sokol-shdc's output by its input and this sokol-shdc, one JSON file each in `dir`; a file unused for 30 days goes.
  * hits and misses count the runs.
  */
 export function shaderCache(dir) {
   fs.mkdirSync(dir, { recursive: true });
-  const version = shdcVersion(dir), file = key => path.join(dir, `${crypto.createHash('sha256').update(version).update(key).digest('hex').slice(0, 40)}.json`);
+  const version = crypto.createHash('sha256').update(fs.readFileSync(SHDC_WASM)).digest(), file = key => path.join(dir, `${crypto.createHash('sha256').update(version).update(key).digest('hex').slice(0, 40)}.json`);
   // Prune at most once a day instead of stat'ing every cached shader on every build.
   const stamp = path.join(dir, '.pruned');
   if (Date.now() - (fs.statSync(stamp, { throwIfNoEntry: false })?.mtimeMs ?? 0) > 864e5) {
@@ -139,74 +123,75 @@ export function shaderCache(dir) {
   };
 }
 
-let shdcLoaded = null;
-function loadShdc() {
-  return (shdcLoaded ??= Promise.all([
-    import('./sokol-shdc/sokol-shdc.mjs').then(m => m.default),
-    WebAssembly.compile(fs.readFileSync(SHDC_WASM)),
-  ]).then(([shdcFactory, shdcModule]) => ({ shdcFactory, shdcModule })));
+let shdcModule = null;
+const SHDC_WORKER = new URL('./shdc_worker.mjs', import.meta.url);
+const SHDC_WORKERS = Math.min(Math.max(1, os.availableParallelism?.() ?? os.cpus().length), 6);
+const SHDC_LIMIT = 120e3; // one shader in sokol-shdc: ~0.2 s
+const shdcPool = []; // idle workers, kept for the next batch in this process
+// An idle worker that fails leaves the pool, without ending the process.
+function shdcWorker() {
+  const w = new Worker(SHDC_WORKER, { workerData: { shdcModule }, execArgv: [] });
+  return w.on('error', () => {}).on('exit', () => { if (shdcPool.includes(w)) shdcPool.splice(shdcPool.indexOf(w), 1); });
 }
 
-let shdcModulePromise = null;
-const loadShdcModule = () => (shdcModulePromise ??= WebAssembly.compile(fs.readFileSync(SHDC_WASM)));
-
-const SHDC_WORKER = new URL('./shdc_worker.mjs', import.meta.url);
-const MAX_SHDC_WORKERS = Math.min(Math.max(1, os.availableParallelism?.() ?? os.cpus().length), 6);
-const shdcPool = [];
-
-/** Compiles a batch of cache-missed sokol-shdc jobs in parallel across worker threads (reused within the process). */
-async function runShdcBatch(jobs) {
-  if (!jobs.length) return [];
-  const shdcModule = await loadShdcModule();
-  const want = Math.min(jobs.length, MAX_SHDC_WORKERS);
-  while (shdcPool.length < want) {
-    const w = new Worker(SHDC_WORKER, { workerData: { shdcModule }, execArgv: [] });
-    const slot = { w, busy: false, pending: null };
-    w.on('message', msg => {
-      const cb = slot.pending;
-      slot.pending = null;
-      slot.busy = false;
-      w.unref();
-      cb?.(msg);
-    });
-    w.on('error', err => {
-      const idx = shdcPool.indexOf(slot);
-      if (idx >= 0) shdcPool.splice(idx, 1);
-      const cb = slot.pending;
-      slot.pending = null;
-      slot.busy = false;
-      w.unref();
-      cb?.({ ok: false, log: err?.message ?? String(err) });
-    });
-    w.unref();
-    shdcPool.push(slot);
-  }
-  const results = new Array(jobs.length);
-  let next = 0, done = 0;
-  return new Promise(resolve => {
-    const feed = slot => {
-      if (next >= jobs.length) return;
-      const i = next++;
-      slot.busy = true;
-      slot.w.ref();
-      slot.pending = res => {
-        results[i] = res;
-        if (++done === jobs.length) resolve(results);
-        else feed(slot);
-      };
-      slot.w.postMessage({ id: i, ...jobs[i] });
+/** One job on worker w: its answer; a worker that fails or ends answers ok: false; a hung one is ended, E_TIMEOUT. */
+function shdcJob(w, job) {
+  return new Promise((resolve, reject) => {
+    const done = (then, v) => {
+      clearTimeout(timer);
+      w.off('message', onMessage).off('error', onError).off('exit', onExit);
+      then(v);
     };
-    for (const slot of shdcPool) {
-      if (!slot.busy && next < jobs.length) feed(slot);
-    }
+    const onMessage = m => done(resolve, m);
+    const onError = e => done(resolve, { ok: false, log: `sokol-shdc failed: ${e?.message ?? e}`, dead: true });
+    const onExit = c => done(resolve, { ok: false, log: `sokol-shdc ended (exit ${c})`, dead: true });
+    const timer = setTimeout(() => {
+      w.terminate();
+      done(reject, new PackError('E_TIMEOUT', `sokol-shdc did not compile '${job.name}' in ${SHDC_LIMIT / 1000} s: simplify that shader, or retry`));
+    }, SHDC_LIMIT);
+    w.on('message', onMessage).on('error', onError).on('exit', onExit);
+    w.postMessage(job);
   });
+}
+
+/** Cache-missed sokol-shdc jobs on up to SHDC_WORKERS threads at once, the answers in the jobs' order. */
+async function runShdcBatch(jobs) {
+  shdcModule ??= await WebAssembly.compile(fs.readFileSync(SHDC_WASM));
+  const results = new Array(jobs.length), busy = [];
+  let next = 0;
+  const lane = async () => {
+    let w = shdcPool.pop() ?? shdcWorker();
+    busy.push(w);
+    try {
+      while (next < jobs.length) {
+        const i = next++;
+        results[i] = await shdcJob(w, jobs[i]);
+        if (results[i].dead) {
+          busy.splice(busy.indexOf(w), 1);
+          if (next < jobs.length) busy.push(w = shdcWorker());
+          else return;
+        }
+      }
+    } catch (e) {
+      next = jobs.length;
+      throw e;
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(jobs.length, SHDC_WORKERS) }, lane));
+  } catch (e) {
+    for (const w of busy) w.terminate();
+    throw e;
+  }
+  for (const w of busy) w.unref();
+  shdcPool.push(...busy);
+  return results;
 }
 
 /** The packer as the CLI runs it; deps replace its parts (shaderCache: null compiles every shader). */
 export async function nodePacker(deps = {}) {
   const rd = f => fs.readFileSync(path.join(here, f), 'utf8');
   return createPacker({
-    loadShdc,
     runShdcBatch,
     loadClang,
     slowestCallMs,

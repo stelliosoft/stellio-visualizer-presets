@@ -137,7 +137,7 @@ async function runVerify(stvis, o, preview) {
   if (preview) args.push('--preview', preview);
   if (o.sheet) args.push('--sheet', path.resolve(o.sheet));
   if (o.mp4) args.push('--mp4', path.resolve(o.mp4));
-  const end = step(`verifying ${path.basename(stvis)} in stvis_headless`);
+  const end = step(`verifying ${path.basename(stvis)} in stvis_headless`, { limit: 660e3, why: 'stvis_headless hangs: fewer --frames, or a loop that never ends in update.c or a shader' });
   const r = spawnSync(findHeadless(o.headless), args, { stdio: 'inherit', timeout: 600e3 });
   end();
   if (r.error?.code === 'ETIMEDOUT') console.error('ERROR [E_TIMEOUT] stvis_headless did not finish in 10 min: fewer --frames, or a loop that never ends in update.c or a shader');

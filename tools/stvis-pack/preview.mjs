@@ -19,6 +19,14 @@ const at = t => Math.round(t * FPS);
 // ---- sound ---------------------------------------------------------------------------------------------------------
 
 const REF_CACHE_SEC = 16; // covers default 14.5 s timeline + 1 s lookahead
+// The reference track's sound, parts and spectra on disk, by this file's text: an edit here makes new ones.
+const REF = path.join(CACHE, `ref-${crypto.createHash('sha1').update(fs.readFileSync(new URL(import.meta.url))).digest('hex').slice(0, 12)}`);
+function keepRef(name, data) {
+  try {
+    for (const f of fs.readdirSync(CACHE)) if (f.startsWith('ref-') && f !== path.basename(REF)) fs.rmSync(path.join(CACHE, f), { recursive: true, force: true });
+    writeWhole(path.join(REF, name), data);
+  } catch { /* the next run computes it again */ }
+}
 
 /** The engine's reference track (stvis_reference.c): 128 BPM; calm to 2.2 s, groove to 4.8, build to 5.6, drop to 8.4. */
 function computeReferenceTrack(count) {
@@ -45,7 +53,7 @@ function computeReferenceTrack(count) {
 
 /** Reference track cached on disk (deterministic) so repeated previews skip 720k trig samples. */
 function referenceTrack(count) {
-  const file = path.join(CACHE, 'ref-track-v1.bin'), want = Math.max(count, REF_CACHE_SEC * RATE);
+  const file = path.join(REF, 'track.bin'), want = Math.max(count, REF_CACHE_SEC * RATE);
   try {
     const b = fs.readFileSync(file);
     if (b.byteLength >= count * 4 && (b.byteLength & 3) === 0) {
@@ -53,7 +61,7 @@ function referenceTrack(count) {
     }
   } catch { /* first run */ }
   const full = computeReferenceTrack(want);
-  try { writeWhole(file, Buffer.from(full.buffer, full.byteOffset, full.byteLength)); } catch { /* ignore */ }
+  keepRef('track.bin', Buffer.from(full.buffer, full.byteOffset, full.byteLength));
   return count === want ? full : full.subarray(0, count);
 }
 
@@ -77,7 +85,7 @@ function filter(x, hz, high) {
 
 /** Cached loudest 2.8 s cut and low/mid/high filtered bands of the built-in reference track. */
 function referenceParts(track) {
-  const len = 2.8 * RATE, file = path.join(CACHE, 'ref-parts-v1.bin');
+  const len = 2.8 * RATE, file = path.join(REF, 'parts.bin');
   const expectedBytes = 4 + 4 * len * 4;
   try {
     const b = fs.readFileSync(file);
@@ -98,7 +106,7 @@ function referenceParts(track) {
     Buffer.from(res.low.buffer, res.low.byteOffset, len * 4).copy(out, 4 + len * 4);
     Buffer.from(res.mid.buffer, res.mid.byteOffset, len * 4).copy(out, 4 + 2 * len * 4);
     Buffer.from(res.high.buffer, res.high.byteOffset, len * 4).copy(out, 4 + 3 * len * 4);
-    writeWhole(file, out);
+    keepRef('parts.bin', out);
   } catch { /* ignore */ }
   return res;
 }
@@ -189,7 +197,7 @@ function referenceSpectra(track, count, fps) {
   const stride = fps === 30 ? 2 : fps === 60 ? 1 : 0;
   if (!stride) return Array.from({ length: count }, (_, f) => spectrum(track, Math.round((f / fps) * RATE) + 1024));
   const need60 = (count - 1) * stride + 1, cacheCount = Math.max(need60, REF_CACHE_SEC * 60 + 1);
-  const file = path.join(CACHE, 'ref-spec60-v1.bin');
+  const file = path.join(REF, 'spec60.bin');
   let flat = null;
   try {
     const b = fs.readFileSync(file);
@@ -201,7 +209,7 @@ function referenceSpectra(track, count, fps) {
     const fullTrack = track.length >= cacheCount * 800 + 1024 ? track : referenceTrack(Math.ceil((cacheCount / 60 + 0.1) * RATE));
     flat = new Float32Array(cacheCount * 64);
     for (let f = 0; f < cacheCount; f++) flat.set(spectrum(fullTrack, Math.round((f / 60) * RATE) + 1024), f * 64);
-    try { writeWhole(file, Buffer.from(flat.buffer, flat.byteOffset, flat.byteLength)); } catch { /* ignore */ }
+    keepRef('spec60.bin', Buffer.from(flat.buffer, flat.byteOffset, flat.byteLength));
   }
   const rows = new Array(count);
   for (let f = 0; f < count; f++) { const off = f * stride * 64; rows[f] = flat.subarray(off, off + 64); }

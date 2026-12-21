@@ -60,7 +60,8 @@ function ensureBeat() {
 /**
  * Says `what...`, then every 5 s that it is still at it (with count: the frame count[0] reached, of total) until the
  * returned end(), which goes back to the step around this one. The run ends, saying what stalled and why may be (`why`),
- * when count stays still for `stall` ms or the step takes over `limit` ms: a blocked main thread too.
+ * when count stays still for `stall` ms or the step takes over `limit` ms: a blocked main thread too. A step with
+ * neither starts its watchdog thread only 0.25 s in, from the main thread: one that blocks it (spawnSync) needs a limit.
  */
 export function step(what, { count = null, total = 0, stall = 0, limit = 0, why = '', every = 5e3 } = {}) {
   say(`${what}...`);
