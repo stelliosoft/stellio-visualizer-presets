@@ -9,9 +9,9 @@ import crypto from 'node:crypto';
 import { CACHE, Engine, FPS, RATE, download, writeWhole } from './engine.mjs';
 import { Sheet, moved, movedGain, thumb } from './sheet.mjs';
 
-const MUSIC = 10, PAUSE = 10; // seconds: the music, then a pause (--pause long), play, a new track a second later; past END (--at) the first one again
+const MUSIC = 10, PAUSE = 10; // seconds: the music, then a pause (--pause long), play, a new track a second later (--play: later); past END (--at) the first one again
 let PLAY, NEXT, BACK, END;
-const timeline = pause => { PLAY = PAUSE + pause; NEXT = PLAY + 1; END = NEXT + 1; BACK = NEXT + 10; };
+const timeline = (pause, play) => { PLAY = PAUSE + pause; NEXT = PLAY + play; END = NEXT + 1; BACK = NEXT + 10; };
 timeline(1);
 const HEAVY = 32; // ms a frame on a mid phone: twice what it has, as the estimate is right within 2 times
 const at = t => Math.round(t * FPS);
@@ -286,7 +286,7 @@ function textContrast(s, from, to) {
  * o.times: only these seconds, larger, with no clip and no findings; with o.song, seconds of the whole song ([]: 8 over it).
  */
 export async function preview(stvis, out, o) {
-  timeline(o.pause ?? 1);
+  timeline(o.pause ?? 1, o.play ?? 1);
   const over = o.transparent && o.over !== 'none';
   const till = Math.max(END, ...(o.times ?? []));
   const built = o.song && !o.audio && referenceTrack(MUSIC * RATE); // the built-in 10 s, round and round
@@ -414,7 +414,7 @@ export async function preview(stvis, out, o) {
   if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, engine: e, cost });
 
   // The last run's frames at the same moments, when there is one
-  const same = JSON.stringify([o.src, tops, tw, o.width, o.height, o.audio, o.start, o.cover, o.track, o.lyrics, o.set, o.tier, o.over, o.reduceMotion, o.pause]);
+  const same = JSON.stringify([o.src, tops, tw, o.width, o.height, o.audio, o.start, o.cover, o.track, o.lyrics, o.set, o.tier, o.over, o.reduceMotion, o.pause, o.play]);
   for (const f of fs.readdirSync(os.tmpdir())) { // about 1 MB each
     if (f.startsWith('stvis-preview-') && Date.now() - (fs.statSync(path.join(os.tmpdir(), f), { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 2 * 864e5) fs.rmSync(path.join(os.tmpdir(), f), { force: true });
   }
