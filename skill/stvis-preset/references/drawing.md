@@ -6,7 +6,7 @@
 | `"instanced_quad"` (GPU: `instances` / `instance_buffer`) | `sg_draw(0, 4, u_count)`, a triangle strip | `buf[0]`: unit quad<br>`buf[1]`: the named storage buffer (stride = buffer `stride`, per-instance) | `loc 0`: `vec2 a_quad_pos`<br>`loc 1..`: `vec4 a_inst_0..(stride/16 - 1)`; without `instance_buffer`, use `gl_InstanceIndex` and `u_vpass_*` |
 | compute | `sg_dispatch(ceil(u_count / 64), 1, 1)` | storage buffers 0..3 | `layout(local_size_x = 64)`; `stvis_thread_id` |
 
-- **Compute → draw:** a compute pass writes a `buffers` entry; a later `instanced_quad` pass names it as `instance_buffer` and reads it per instance. Hundreds of thousands of particles fit (393,216 in one of ours, [PRESETS.md](https://github.com/stelliosoft/stellio-visualizer-presets/blob/main/PRESETS.md)).
+- **Compute → draw:** a compute pass writes a `buffers` entry; a later `instanced_quad` pass names it as `instance_buffer` and reads it per instance. Hundreds of thousands of particles fit ([PRESETS.md](https://github.com/stelliosoft/stellio-visualizer-presets/blob/main/PRESETS.md) names ours that do).
 - **State across frames:** buffers keep their contents between frames and start zeroed; seed them in the compute shader (e.g. when `u_frame == 0.0` or a slot is all zero). `rgba32f` feedback targets hold exact per-texel state too.
 - **Tier scaling:** compute `threads` and GPU `instances` scale together (Section 9), so a lower tier simulates and draws the same first `u_count` elements. Phones start at Balanced, 65% of them: where each instance is a word or a title, declare 5 times as many as you need and throw the rest off the screen (Minimal draws 20%), or the last ones vanish; check with `preview --tier 1`.
 

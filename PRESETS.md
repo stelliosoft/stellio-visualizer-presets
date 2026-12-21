@@ -23,9 +23,3 @@ its `manifest.json` and shaders; copy one to start your own.
 
 - `exoBlur/exoblur_spectrum` **ExoBlur Spectrum**: the ExoBlur skin's playback spectrum bars, see-through. Learn: a transparent strip sized to its own box.
 - `exoBlur/exoblur_wave` **ExoBlur Wave**: a soft hill line of 48 log bands along the bottom, see-through. Learn: a Catmull-Rom curve through the bands, a swell from the energy.
-
-## Dune (not in Stellio: the pack is retired, its sources stay to learn from)
-
-- `dune/dune_sand` **Dune Sand**: wind-blown sand over a dune photo, 393,216 grains. Learn: a big compute simulation thinned by `u_quality`, a photo as the ground.
-- `dune/dune_lyrics` **Dune Lyrics**: the lyric line written in sunlit sand that blows away as the line changes. Learn: lyric lines and words as grains, keeping text readable on a photo.
-- `dune/thumper` **Thumper**: a clockwork stake hammering the sand on bass hits, shock rings over the dune. Learn: hits from a rise in the low end (no beat grid), `lookahead`, instanced grains.
