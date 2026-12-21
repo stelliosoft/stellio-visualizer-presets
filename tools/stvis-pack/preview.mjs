@@ -376,16 +376,136 @@ function blocks(px, w, h) {
 
 const luma = (px, i) => 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
 
+// Tiny self-contained WASM SIMD128 kernel for 4-pixel-wide RGBA compare & luma/dark scans (~20x faster than JS).
+const simdKernel = (() => {
+  try {
+    const uleb = v => { const o = []; do { let b = v & 0x7f; v >>>= 7; if (v) b |= 0x80; o.push(b); } while (v); return o; };
+    const sec = (id, body) => [id, ...uleb(body.length), ...body];
+    const simd = op => [0xfd, ...uleb(op)];
+    // cmp(a, b, endA): mem32[0] = sum(max(|dR|,|dG|,|dB|)), mem32[1] = count(d > 5)
+    const bodyCmp = [
+      1, 7, 0x7b, // locals 3..9: vsum, vseen, vd, maskFF, c5, va, vb
+      0x41, ...uleb(255), ...simd(0x11), 0x21, 6,
+      0x41, 5, ...simd(0x11), 0x21, 7,
+      0x02, 0x40,
+        0x03, 0x40,
+          0x20, 0, 0x20, 2, 0x4f, 0x0d, 1,
+          0x20, 0, ...simd(0x00), 0x02, 0x00, 0x21, 8,
+          0x20, 1, ...simd(0x00), 0x02, 0x00, 0x21, 9,
+          0x20, 8, 0x20, 9, ...simd(0x79),
+          0x20, 8, 0x20, 9, ...simd(0x77),
+          ...simd(0x71), 0x21, 5,
+          0x20, 5, 0x20, 6, ...simd(0x4e),
+          0x20, 5, 0x41, 8, ...simd(0xac), 0x20, 6, ...simd(0x4e),
+          ...simd(0xb9),
+          0x20, 5, 0x41, 16, ...simd(0xac), 0x20, 6, ...simd(0x4e),
+          ...simd(0xb9), 0x22, 5,
+          0x20, 3, ...simd(0xae), 0x21, 3,
+          0x20, 4, 0x20, 5, 0x20, 7, ...simd(0x3c), ...simd(0xb1), 0x21, 4, // i32x4.gt_u = 0x3c
+          0x20, 0, 0x41, 16, 0x6a, 0x21, 0,
+          0x20, 1, 0x41, 16, 0x6a, 0x21, 1,
+          0x0c, 0,
+        0x0b,
+      0x0b,
+      ...[3, 4].flatMap((loc, idx) => [
+        0x41, idx * 4,
+        0x20, loc, ...simd(0x1b), 0, 0x20, loc, ...simd(0x1b), 1, 0x6a,
+        0x20, loc, ...simd(0x1b), 2, 0x6a, 0x20, loc, ...simd(0x1b), 3, 0x6a,
+        0x36, 0x02, 0x00,
+      ]),
+      0x0b,
+    ];
+    // luma(p, endP): mem32[0..2] = sum(R,G,B), mem32[3] = count(2126*R + 7152*G + 722*B < 80000)
+    const bodyLuma = [
+      1, 13, 0x7b,
+      0x41, ...uleb(255), ...simd(0x11), 0x21, 6,
+      0x41, ...uleb(2126), ...simd(0x11), 0x21, 7,
+      0x41, ...uleb(7152), ...simd(0x11), 0x21, 8,
+      0x41, ...uleb(722), ...simd(0x11), 0x21, 9,
+      0x41, ...uleb(80000), ...simd(0x11), 0x21, 10,
+      0x02, 0x40,
+        0x03, 0x40,
+          0x20, 0, 0x20, 1, 0x4f, 0x0d, 1,
+          0x20, 0, ...simd(0x00), 0x02, 0x00, 0x21, 11,
+          0x20, 11, 0x20, 6, ...simd(0x4e), 0x22, 12,
+          0x20, 2, ...simd(0xae), 0x21, 2,
+          0x20, 11, 0x41, 8, ...simd(0xac), 0x20, 6, ...simd(0x4e), 0x22, 13,
+          0x20, 3, ...simd(0xae), 0x21, 3,
+          0x20, 11, 0x41, 16, ...simd(0xac), 0x20, 6, ...simd(0x4e), 0x22, 14,
+          0x20, 4, ...simd(0xae), 0x21, 4,
+          0x20, 5,
+          0x20, 12, 0x20, 7, ...simd(0xb5),
+          0x20, 13, 0x20, 8, ...simd(0xb5), ...simd(0xae),
+          0x20, 14, 0x20, 9, ...simd(0xb5), ...simd(0xae),
+          0x20, 10, ...simd(0x3a), ...simd(0xb1), 0x21, 5, // i32x4.lt_u = 0x3a
+          0x20, 0, 0x41, 16, 0x6a, 0x21, 0,
+          0x0c, 0,
+        0x0b,
+      0x0b,
+      ...[2, 3, 4, 5].flatMap((loc, idx) => [
+        0x41, idx * 4,
+        0x20, loc, ...simd(0x1b), 0, 0x20, loc, ...simd(0x1b), 1, 0x6a,
+        0x20, loc, ...simd(0x1b), 2, 0x6a, 0x20, loc, ...simd(0x1b), 3, 0x6a,
+        0x36, 0x02, 0x00,
+      ]),
+      0x0b,
+    ];
+    const wasm = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      ...sec(1, [2, 0x60, 3, 0x7f, 0x7f, 0x7f, 0, 0x60, 2, 0x7f, 0x7f, 0]),
+      ...sec(3, [2, 0, 1]),
+      ...sec(5, [1, 0x00, 16]),
+      ...sec(7, [3, 3, 0x6d, 0x65, 0x6d, 0x02, 0, 3, 0x63, 0x6d, 0x70, 0x00, 0, 4, 0x6c, 0x75, 0x6d, 0x61, 0x00, 1]),
+      ...sec(10, [2, ...uleb(bodyCmp.length), ...bodyCmp, ...uleb(bodyLuma.length), ...bodyLuma]),
+    ]);
+    const exp = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
+    let mem8 = new Uint8Array(exp.mem.buffer), mem32 = new Int32Array(exp.mem.buffer);
+    const ensure = need => {
+      if (need <= mem8.byteLength) return;
+      exp.mem.grow(Math.ceil((need - mem8.byteLength) / 65536));
+      mem8 = new Uint8Array(exp.mem.buffer);
+      mem32 = new Int32Array(exp.mem.buffer);
+    };
+    return {
+      compareRGBA(ap, bp, n) {
+        const bytes = n * 4, simdBytes = bytes & ~15, offA = 64, offB = 64 + ((bytes + 15) & ~15);
+        ensure(offB + bytes + 16);
+        mem8.set(ap.subarray(0, bytes), offA);
+        mem8.set(bp.subarray(0, bytes), offB);
+        exp.cmp(offA, offB, offA + simdBytes);
+        let sum = mem32[0], seen = mem32[1];
+        for (let i = simdBytes; i < bytes; i += 4) {
+          const d = Math.max(Math.abs(ap[i] - bp[i]), Math.abs(ap[i + 1] - bp[i + 1]), Math.abs(ap[i + 2] - bp[i + 2]));
+          sum += d;
+          if (d > 5) seen++;
+        }
+        return { change: sum / n / 2.55, share: seen / n * 100 };
+      },
+      lumaDarkRGBA(px, n) {
+        const bytes = n * 4, simdBytes = bytes & ~15, off = 64;
+        ensure(off + bytes + 16);
+        mem8.set(px.subarray(0, bytes), off);
+        exp.luma(off, off + simdBytes);
+        let sR = mem32[0], sG = mem32[1], sB = mem32[2], dk = mem32[3];
+        for (let i = simdBytes; i < bytes; i += 4) {
+          const r = px[i], g = px[i + 1], b = px[i + 2];
+          sR += r; sG += g; sB += b;
+          if (2126 * r + 7152 * g + 722 * b < 80000) dk++;
+        }
+        return { bright: (0.2126 * sR + 0.7152 * sG + 0.0722 * sB) / n / 2.55, dark: dk / n * 100 };
+      },
+    };
+  } catch { return null; }
+})();
+
 /** a to b: the mean change, 0..100, and the share of the picture that visibly changes. */
 function compare(a, b) {
-  const n = a.w * a.h, stride = a.stride ?? 3, ap = a.px, bp = b.px, end = n * stride;
+  const n = a.w * a.h, stride = a.stride ?? 3, ap = a.px, bp = b.px;
+  if (stride === 4 && simdKernel && n >= 16) return simdKernel.compareRGBA(ap, bp, n);
+  const end = n * stride;
   let sum = 0, seen = 0;
   for (let i = 0; i < end; i += stride) {
-    let d = ap[i] - bp[i]; if (d < 0) d = -d;
-    let d1 = ap[i + 1] - bp[i + 1]; if (d1 < 0) d1 = -d1;
-    if (d1 > d) d = d1;
-    let d2 = ap[i + 2] - bp[i + 2]; if (d2 < 0) d2 = -d2;
-    if (d2 > d) d = d2;
+    const d = Math.max(Math.abs(ap[i] - bp[i]), Math.abs(ap[i + 1] - bp[i + 1]), Math.abs(ap[i + 2] - bp[i + 2]));
     sum += d;
     if (d > 5) seen++;
   }
@@ -552,22 +672,25 @@ export async function preview(stvis, out, o) {
           };
           for (let f = 0; f < 2.5 * FPS; f++) {
             const need = f >= FPS / 2;
-            e.renderOnly({ ...scene(f / FPS), playing: true }, null, !need);
-            if (!need) continue;
+            if (!need) { e.renderOnly({ ...scene(f / FPS), playing: true }, null, true); continue; }
+            const cmds = [];
+            e.renderOnly({ ...scene(f / FPS), playing: true }, null, false, cmds);
             const enc = e.device.createCommandEncoder();
             sm.encode(enc);
             if (f % 3 === 0) box.encode(enc, boxCount++, 0);
-            await sm.submit(enc, onStillBatch);
+            await sm.submit(enc, onStillBatch, cmds);
           }
           await sm.finish(onStillBatch);
         } else {
           for (let f = 0; f < 2.5 * FPS; f++) {
             const need = f >= FPS / 2 && f % 3 === 0;
-            e.renderOnly({ ...scene(f / FPS), playing: true }, t, !need);
-            if (!need) continue;
+            if (!need) { e.renderOnly({ ...scene(f / FPS), playing: true }, t, true); continue; }
+            const cmds = [];
+            e.renderOnly({ ...scene(f / FPS), playing: true }, t, false, cmds);
             const enc = e.device.createCommandEncoder();
             box.encode(enc, boxCount++, 0);
-            e.device.queue.submit([enc.finish()]);
+            cmds.push(enc.finish());
+            e.device.queue.submit(cmds);
           }
         }
         const handle = box.submitCopy(boxCount);
@@ -653,15 +776,20 @@ export async function preview(stvis, out, o) {
         last4 = s;
         if (!o.times) {
           frames[f] = s;
-          // Single-pass luma & dark count overlapped with the GPU rendering the next batch.
-          let v = 0, dk = 0;
-          for (let i = 0; i < frameBytes; i += 4) {
-            const y = 0.2126 * copy[i] + 0.7152 * copy[i + 1] + 0.0722 * copy[i + 2];
-            v += y;
-            if (y < 8) dk++;
+          if (simdKernel) {
+            const ld = simdKernel.lumaDarkRGBA(copy, nPx);
+            preBright[f] = ld.bright;
+            preDark[f] = ld.dark;
+          } else {
+            let v = 0, dk = 0;
+            for (let i = 0; i < frameBytes; i += 4) {
+              const y = 0.2126 * copy[i] + 0.7152 * copy[i + 1] + 0.0722 * copy[i + 2];
+              v += y;
+              if (y < 8) dk++;
+            }
+            preBright[f] = v / nPx / 2.55;
+            preDark[f] = dk / nPx * 100;
           }
-          preBright[f] = v / nPx / 2.55;
-          preDark[f] = dk / nPx * 100;
         }
       }
     };
@@ -679,7 +807,8 @@ export async function preview(stvis, out, o) {
         e.renderOnly(scene(f / FPS), track, true);
         continue;
       }
-      e.renderOnly(scene(f / FPS), track, false);
+      const cmds = [];
+      e.renderOnly(scene(f / FPS), track, false, cmds);
       const enc = e.device.createCommandEncoder();
       sm.encode(enc);
       capturedQueue.push(f);
@@ -687,7 +816,7 @@ export async function preview(stvis, out, o) {
       if (needTrail && f >= strongest && f <= strongest + FPS) {
         shotBox.encode(enc, trailSlot, f === strongest ? 0 : light ? 2 : 1);
       }
-      await sm.submit(enc, onSmallBatch);
+      await sm.submit(enc, onSmallBatch, cmds);
     }
     const [shotImgs] = await Promise.all([
       shotBox.finishRGB(shotOrder.length + (needTrail ? 1 : 0)),
@@ -742,21 +871,7 @@ export async function preview(stvis, out, o) {
     end();
   }
 
-  if (!o.times && change[1] > 4 && change[1] > 3 * change[2]) lines.push(`START: the first frame is ${change[1].toFixed(1)} (of 100) off the next one, a blink when the preset opens: start its state where it settles`);
-  if (bare.length) {
-    const m = k => median(bare.map(b => b[k]));
-    lines.push(`above the player (${o.over ?? 'dark'} screen here): covers ${pct(m('alpha'))} of it; adds ${m('dark').toFixed(1)} of 100 to a black screen, takes ${m('light').toFixed(1)} from a white one (0: not seen there)`);
-  }
-  let cost = null;
-  if (!o.times && !o.tier && !o.fast) { // timed while it plays, 2 s in
-    await begin();
-    for (let f = 0; f < 2 * FPS; f++) await e.draw(scene(f / FPS), track, false);
-    cost = await e.cost();
-  }
-  if (o.fast) lines.push('DRAFT (--fast): 30 fps at a small size, no beat, sound-part, jump or cost findings; run without --fast before you share');
-  if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, engine: e, cost, fast: o.fast, preBright, preDark });
-
-  // The last run's frames at the same moments, when there is one
+  // Compose the contact sheet and start parallel PNG compression BEFORE cost() so PNG encode overlaps with GPU timing!
   const same = JSON.stringify([o.src, tops, tw, o.width, o.height, o.audio, o.start, o.cover, o.track, o.lyrics, o.set, o.tier, o.over, o.reduceMotion, o.pause, o.play]);
   for (const f of fs.readdirSync(os.tmpdir())) { // about 1 MB each
     if (f.startsWith('stvis-preview-') && Date.now() - (fs.statSync(path.join(os.tmpdir(), f), { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 2 * 864e5) fs.rmSync(path.join(os.tmpdir(), f), { force: true });
@@ -767,9 +882,9 @@ export async function preview(stvis, out, o) {
     try { before = JSON.parse(fs.readFileSync(memo, 'utf8')); } catch { /* the first run */ }
     const hash = crypto.createHash('sha1').update(e.zip).digest('hex');
     const now = { hash, thumbs: tops.map(t => thumbs.get(at(t))).map(t => ({ ...t, rgb: t.rgb.toString('base64') })) };
-    const last = !before ? null : before.hash === hash ? before.last : { thumbs: before.thumbs }; // run again unchanged: still the edit before
-    fs.writeFileSync(memo, JSON.stringify({ ...now, last }));
-    before = last?.thumbs.map(t => ({ ...t, rgb: Buffer.from(t.rgb, 'base64') }));
+    const lastMemo = !before ? null : before.hash === hash ? before.last : { thumbs: before.thumbs }; // run again unchanged: still the edit before
+    fs.writeFileSync(memo, JSON.stringify({ ...now, last: lastMemo }));
+    before = lastMemo?.thumbs.map(t => ({ ...t, rgb: Buffer.from(t.rgb, 'base64') }));
   }
 
   const th = thumbs.values().next().value.h, cols = Math.min(8, tops.length), line = th + 18;
@@ -804,19 +919,45 @@ export async function preview(stvis, out, o) {
     sheet.image(i * (tw + 4), r * line + 17, c.image);
   }));
   strip(sheet, groups.length * line + 4, rows.slice(0, last + 1), change, o.times ? tops : [...tops, strongest / FPS]);
-  fs.writeFileSync(`${out}_sheet.png`, sheet.png());
+  const sheetPngPromise = sheet.pngAsync();
+
+  if (!o.times && change[1] > 4 && change[1] > 3 * change[2]) lines.push(`START: the first frame is ${change[1].toFixed(1)} (of 100) off the next one, a blink when the preset opens: start its state where it settles`);
+  if (bare.length) {
+    const m = k => median(bare.map(b => b[k]));
+    lines.push(`above the player (${o.over ?? 'dark'} screen here): covers ${pct(m('alpha'))} of it; adds ${m('dark').toFixed(1)} of 100 to a black screen, takes ${m('light').toFixed(1)} from a white one (0: not seen there)`);
+  }
+  let cost = null;
+  if (!o.times && !o.tier && !o.fast) { // timed while it plays, 2 s in
+    await begin();
+    for (let f = 0; f < 2 * FPS; f++) e.renderOnly(scene(f / FPS), track, true);
+    cost = await e.cost();
+  }
+  if (o.fast) lines.push('DRAFT (--fast): 30 fps at a small size, no beat, sound-part, jump or cost findings; run without --fast before you share');
+  if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, engine: e, cost, fast: o.fast, preBright, preDark });
+
+  fs.writeFileSync(`${out}_sheet.png`, await sheetPngPromise);
   return { lines, whole, sheet: `${out}_sheet.png`, clip: clip ? `${out}_clip.mp4` : null, before: !!before };
 }
 
 /** The spectrum (low at the bottom) and under it how much the picture changes at each frame, over the same seconds. */
 function strip(sheet, y, rows, change, marks) {
   const W = sheet.w, n = rows.length, max = Math.max(1, change.slice(1).sort((a, b) => b - a)[3] ?? 0);
+  const px = sheet.px, stride = W * 3;
   const x = t => Math.floor(t * FPS / n * W);
   for (let i = 0; i < W; i++) {
-    const r = rows[Math.floor(i * n / W)];
-    for (let j = 0; j < 64; j++) sheet.set(i, y + 63 - j, r[j] * 255, r[j] ** 2 * 190, 60 * (1 - r[j]));
-    const c = Math.max(...change.slice(Math.floor(i * n / W), Math.floor((i + 1) * n / W) + 1)), bar = Math.min(50, Math.round(c / max * 50));
-    sheet.rect(i, y + 118 - bar, 1, bar, [110, 200, 255]);
+    const f0 = Math.floor(i * n / W), f1 = Math.min(change.length - 1, Math.floor((i + 1) * n / W));
+    const r = rows[f0];
+    for (let j = 0; j < 64; j++) {
+      const rv = r[j], o = (y + 63 - j) * stride + i * 3;
+      px[o] = rv * 255; px[o + 1] = rv * rv * 190; px[o + 2] = 60 * (1 - rv);
+    }
+    let c = 0;
+    for (let f = f0; f <= f1; f++) if (change[f] > c) c = change[f];
+    const bar = Math.min(50, Math.round(c / max * 50));
+    for (let b = 0; b < bar; b++) {
+      const o = (y + 118 - bar + b) * stride + i * 3;
+      px[o] = 110; px[o + 1] = 200; px[o + 2] = 255;
+    }
   }
   marks.forEach(t => sheet.rect(x(t), y, 1, 118, [120, 255, 120]));
   for (let s = 0; s < n / FPS; s += Math.ceil(n / FPS / 14)) sheet.text(x(s) + 2, y + 124, `${s}s`);

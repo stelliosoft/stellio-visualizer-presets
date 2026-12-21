@@ -229,7 +229,7 @@ export class Engine {
    * GPU's own clock, so other work here hardly shows. Null where the GPU has no clock or is none. The last moment plays on.
    */
   async cost() {
-    const { M, device } = this, [w, h] = [1080, 2340], MAX = 40, rounds = [];
+    const { M, device } = this, [w, h] = [1080, 2340], ROUNDS = 12, MAX_PASS = 40;
     if (!this.clocked) return null;
     this.size(w, h);
     const texture = (tw, th) => device.createTexture({ size: [tw, th], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
@@ -251,40 +251,61 @@ export class Engine {
       M._stvis_web_set_frame_state(this.state, STATE_FLOATS);
       this.check(M._stvis_web_render_frame());
     };
-    const set = device.createQuerySet({ type: 'timestamp', count: MAX * 2 });
-    const out = device.createBuffer({ size: MAX * 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
-    const read = device.createBuffer({ size: MAX * 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    for (let i = 0; i < 4; i++) preset(); // after a new size the engine may leave a frame out
+    await device.queue.onSubmittedWorkDone();
+    // Isolate each gauge/preset draw with onSubmittedWorkDone (prevents Metal overlapping pass 0 with the prior draw)
+    // while batching all timestamp queries into ONE QuerySet and ONE mapAsync readback.
+    const maxQueries = Math.min(4096, ROUNDS * (1 + MAX_PASS) * 2);
+    const set = device.createQuerySet({ type: 'timestamp', count: maxQueries });
+    const out = device.createBuffer({ size: maxQueries * 8, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+    const read = device.createBuffer({ size: maxQueries * 8, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const make = device.createCommandEncoder.bind(device);
-    const time = async draw => { // ms of each pass: from the end of those before, as a GPU starts the next one early
+    let qCursor = 0;
+    const records = [];
+    const record = async draw => {
+      const start = qCursor;
       let n = 0;
       device.createCommandEncoder = desc => {
         const enc = make(desc);
         for (const k of ['beginRenderPass', 'beginComputePass']) {
           const begin = enc[k].bind(enc);
           enc[k] = (pass = {}) => {
-            if (n === MAX) return begin(pass);
+            if (n >= MAX_PASS || qCursor + 2 > maxQueries) return begin(pass);
+            const b = qCursor;
+            qCursor += 2;
             n++;
-            return begin({ ...pass, timestampWrites: { querySet: set, beginningOfPassWriteIndex: n * 2 - 2, endOfPassWriteIndex: n * 2 - 1 } });
+            return begin({ ...pass, timestampWrites: { querySet: set, beginningOfPassWriteIndex: b, endOfPassWriteIndex: b + 1 } });
           };
         }
         return enc;
       };
       this.beat[0]++;
-      draw();
-      delete device.createCommandEncoder;
-      if (!n) return [];
-      const enc = make();
-      enc.resolveQuerySet(set, 0, n * 2, out, 0);
-      enc.copyBufferToBuffer(out, 0, read, 0, n * 16);
-      device.queue.submit([enc.finish()]);
-      await read.mapAsync(GPUMapMode.READ, 0, n * 16);
-      const t = Array.from(new BigUint64Array(read.getMappedRange(0, n * 16).slice(0)), Number);
-      read.unmap();
-      let end = 0;
-      return Array.from({ length: n }, (_, i) => { const from = Math.max(t[i * 2], end); end = Math.max(end, t[i * 2 + 1]); return Math.max(0, t[i * 2 + 1] - from) / 1e6; });
+      try { draw(); } finally { delete device.createCommandEncoder; }
+      await device.queue.onSubmittedWorkDone();
+      return { start, n };
     };
-    for (let i = 0; i < 4; i++) preset(); // after a new size the engine may leave a frame out
-    for (let i = 0; i < 24; i++) rounds.push([(await time(gauge))[0], await time(preset)]);
+    for (let i = 0; i < ROUNDS; i++) records.push([await record(gauge), await record(preset)]);
+    if (!qCursor) { set.destroy(); out.destroy(); read.destroy(); return null; }
+    const enc = make();
+    enc.resolveQuerySet(set, 0, qCursor, out, 0);
+    enc.copyBufferToBuffer(out, 0, read, 0, qCursor * 8);
+    device.queue.submit([enc.finish()]);
+    await read.mapAsync(GPUMapMode.READ, 0, qCursor * 8);
+    const raw = new BigUint64Array(read.getMappedRange(0, qCursor * 8).slice(0));
+    read.unmap();
+    set.destroy(); out.destroy(); read.destroy();
+    const durations = ({ start, n }) => {
+      let end = 0;
+      const ms = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const s = Number(raw[start + i * 2]), e = Number(raw[start + i * 2 + 1]);
+        const from = Math.max(s, end);
+        end = Math.max(end, e);
+        ms[i] = Math.max(0, e - from) / 1e6;
+      }
+      return ms;
+    };
+    const rounds = records.map(([g, p]) => [durations(g)[0], durations(p)]);
     const least = list => [...list].sort((a, b) => a - b)[list.length >> 2], its = least(rounds.map(r => r[0]));
     // past the preset's own come the engine's: --reduce-motion's flash limiter
     const passes = rounds.at(-1)[1].slice(0, this.passes.length).map((_, i) => least(rounds.filter(r => i in r[1]).map(r => r[1][i])));
@@ -413,12 +434,16 @@ export class Engine {
     }
   }
 
-  /** Renders one frame on the GPU without readback (idle: skip non-feedback passes). */
-  renderOnly(s, track, idle = false) {
+  /** Renders one frame on the GPU without readback; optional `cmdsOut` collects command buffers to fuse with capture submits. */
+  renderOnly(s, track, idle = false, cmdsOut = null) {
     this.pushFrameInput(s, track);
     this.beat[0]++;
     if (idle) this.renderIdle();
-    else this.check(this.M._stvis_web_render_frame());
+    else if (cmdsOut) {
+      const q = this.device.queue;
+      q.submit = list => { for (const c of list) cmdsOut.push(c); };
+      try { this.check(this.M._stvis_web_render_frame()); } finally { delete q.submit; }
+    } else this.check(this.M._stvis_web_render_frame());
     if (this.gpuErrors.size) throw Object.assign(new Error(`WebGPU: ${[...this.gpuErrors].join('; ')}`), { code: 'E_SHADER_COMPILE' });
   }
 
@@ -476,12 +501,13 @@ export class Engine {
       onBatch(mapped, count, sw, sh, frameBytes);
       slot.read.unmap();
     };
-    const flushSlot = async (enc, onBatch) => {
+    const flushSlot = async (enc, onBatch, extraCmds = null) => {
       if (!inSlot) return;
       await drain(onBatch);
       const slot = slots[cur], count = inSlot;
       enc.copyBufferToBuffer(slot.gpu, 0, slot.read, 0, count * frameBytes);
-      device.queue.submit([enc.finish()]);
+      const fin = enc.finish();
+      device.queue.submit(extraCmds ? [...extraCmds, fin] : [fin]);
       pending = { slot, count, promise: slot.read.mapAsync(GPUMapMode.READ, 0, count * frameBytes) };
       cur ^= 1;
       inSlot = 0;
@@ -496,9 +522,12 @@ export class Engine {
         pass.end();
         inSlot++;
       },
-      async submit(enc, onBatch) {
-        if (inSlot >= batchSize) await flushSlot(enc, onBatch);
-        else device.queue.submit([enc.finish()]);
+      async submit(enc, onBatch, extraCmds = null) {
+        if (inSlot >= batchSize) await flushSlot(enc, onBatch, extraCmds);
+        else {
+          const fin = enc.finish();
+          device.queue.submit(extraCmds ? [...extraCmds, fin] : [fin]);
+        }
       },
       async finish(onBatch) {
         if (inSlot) await flushSlot(device.createCommandEncoder(), onBatch);
