@@ -24,7 +24,7 @@ Then run it with `npx stvis-pack`. `npx stvis-pack --help` lists every option.
 npx stvis-pack preview my_preset
 ```
 
-It plays 10 seconds of a song, a pause and a new track, prints how the picture reacted (to the bass, mids, highs, beats, the pause, the new cover), and saves `my_preset_sheet.png` with stills of those moments. Add `--clip` for a video with sound (needs ffmpeg).
+It plays 10 seconds of a song, a pause and a new track, prints how the picture reacted (to the bass, mids, highs, beats, the pause, the new cover), and saves `my_preset_sheet.png` with stills of those moments and of the pause frame by frame. `--fast` gives a quick draft while you iterate; `--clip` adds a video with sound, and `--reference my_video.mp4` plays your video's sound and puts its frames beside the preset's (both need ffmpeg).
 
 **`live`** opens the preset in your browser and redraws it every time you save a file.
 
@@ -52,7 +52,7 @@ Anyone can open the link for 14 days; on a phone with Stellio it imports the pre
 
 ### Good to know
 
-- `preview` and `live` download Stellio's visualizer engine from stellio.ru once and keep it in `~/.cache/stvis-pack`. Only `share` uploads your preset.
+- `preview` and `live` download Stellio's visualizer engine from stellio.ru once and keep it in `~/.cache/stvis-pack` (compiled shaders too, so an unchanged shader is not compiled again). Only `share` uploads your preset. Behind a proxy, set `HTTPS_PROXY`.
 - A preset with C code (`update.c`) needs a C compiler: `stvis-pack` downloads one (about 100 MB) the first time.
 - Every `.stvis` carries its own source folder under `src/`, so you can open any preset and change a copy.
 
