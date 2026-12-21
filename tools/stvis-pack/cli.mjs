@@ -22,9 +22,12 @@ const USAGE = `usage:
                    [--sheet out.png] [--mp4 out.mp4] [--headless path/to/stvis_headless]
   stvis-pack preview <preset_dir | preset.stvis> [-o prefix]
                    packs, plays 10 s of music, a pause and a new track; prints what the picture does and writes
-                   <prefix>_sheet.png (stills, what moved, the spectrum); --clip: also <prefix>_clip.mp4 with sound
-                   only some moments, 0 to 30 s (a pause at 10, play at 11, another track at 12, the first again at 22; --pause SEC holds the pause longer and moves the rest by as much; --play SEC plays that long before the new track, for a whole resume): --at 3.2,4.5 (up to 4: each whole too, for a detail) | --from 3 --to 4 --frames 12
+                   <prefix>_sheet.png (stills, pause and resume, what moved, the spectrum); --clip: also <prefix>_clip.mp4 with sound
+                   --fast: a draft to iterate on, 30 fps at 288x512, the stills and the pause, no beat, jump or cost findings
+                   only some moments, 0 to 31.5 s (a pause at 10, play at 12.5, another track at 13.5, the first again at 23.5; --pause SEC holds the pause that long (2.5) and moves the rest by as much; --play SEC plays that long before the new track (1), for a whole resume): --at 3.2,4.5 (up to 4: each whole too, for a detail) | --from 3 --to 4 --frames 12
                    the whole song, start to end at its real length: --song (8 stills) | --song --at 60,170
+                   against a video of the look to match: --reference <video> (its sound, its frames beside the preset's at
+                     the same seconds; 8 over it, or --at)
                    conditions: --audio <file | part of a Studio track's title> --start SEC
                    --lyrics <words | lines | none | file.lrc> --track title=...,artist=...,album=...,genre=...,
                      number=3,count=12,albumTrack=3,year=2024,length=215
@@ -42,15 +45,16 @@ function parseArgs(argv) {
     '--sheet': 'sheet', '--mp4': 'mp4', '--headless': 'headless', '--preview': 'preview', '--audio': 'audio', '--start': 'start', '--cover': 'cover', '--lyrics': 'lyrics',
     '--engine': 'engine', '--port': 'port',
     '--at': 'at', '--from': 'from', '--to': 'to', '--tier': 'tier', '--over': 'over', '--pause': 'pause', '--play': 'play',
-    '--title': 'title', '--author': 'author' };
+    '--title': 'title', '--author': 'author', '--reference': 'reference' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a in valued) {
       if (i + 1 >= argv.length) usage(`${a} needs a value`);
+      if (a === '--width' || a === '--height') opts.sized = true;
       opts[valued[a]] = ['frames', 'width', 'height', 'tier', 'port'].includes(valued[a]) ? parseInt(argv[++i], 10) : ['pause', 'play'].includes(valued[a]) ? +argv[++i] : argv[++i];
     } else if (a === '--track') opts.track = trackOf(argv[++i] ?? '');
     else if (a === '--set') (opts.set ??= []).push(argv[++i] ?? usage('--set needs param=value'));
-    else if (a === '--clip' || a === '--song') opts[a.slice(2)] = true;
+    else if (a === '--clip' || a === '--song' || a === '--fast') opts[a.slice(2)] = true;
     else if (a === '--reduce-motion') opts.reduceMotion = true;
     else if (a === '--verify') opts.verify = true;
     else if (a === '-h' || a === '--help') usage();
@@ -219,8 +223,16 @@ async function runPreview(o) {
   });
   const times = o.at ? o.at.split(',').map(Number)
     : o.from !== undefined ? Array.from({ length: o.frames }, (_, i) => +o.from + i * (o.to - o.from) / Math.max(1, o.frames - 1)) : null;
-  const late = (o.pause ?? 1) - 1, later = late + (o.play ?? 1) - 1; // a longer pause moves play, the new track and the first one's return; a longer play the last two
-  if (times?.some(t => !(t >= 0 && (o.song || t <= 30 + later)))) usage(`--at, --from, --to: seconds from 0 to ${30 + later} (a pause at 10, play at ${11 + late}, another track at ${12 + later}, the first one again at ${22 + later}), or of the whole song with --song`);
+  if (o.fast && !o.sized) [o.width, o.height] = [288, 512];
+  if (o.reference) {
+    if (o.audio || o.start) usage('--reference plays its own sound: no --audio, no --start');
+    if (!fs.existsSync(o.reference)) usage(`--reference ${o.reference}: no such file`);
+    [o.audio, o.song] = [o.reference, true];
+  }
+  o.pause ??= 2.5; // long enough to see a 1.25 s settle end
+  o.play ??= 1;
+  const resume = 10 + o.pause, other = resume + o.play; // the pause moves play, the new track and the first one's return; play the last two
+  if (times?.some(t => !(t >= 0 && (o.song || t <= other + 18)))) usage(`--at, --from, --to: seconds from 0 to ${other + 18} (a pause at 10, play at ${resume}, another track at ${other}, the first one again at ${other + 10}), or of the whole song with --song`);
   if (o.song && (o.start || o.clip)) usage('--song plays the whole song and writes stills: no --start, no --clip');
   let r;
   try {
@@ -232,7 +244,7 @@ async function runPreview(o) {
   }
   for (const l of r.lines) console.log(l);
   if (r.whole.length) console.log(`WHOLE ${r.whole.join(' ')}`);
-  console.log(`LOOK AT ${r.sheet}${times || o.song ? '' : `: the track, ${r.before ? 'the same moments before your edit, ' : ''}one beat frame by frame, what moved (orange brighter, blue darker)`}; under it the spectrum and the picture's change`);
+  console.log(`LOOK AT ${r.sheet}${o.reference ? ': each still of the preset over the video\'s sound above the video\'s frame of the same second' : times || o.song ? '' : `: ${['the track', 'the pause and resume', r.before && 'the same moments before your edit', !o.fast && 'one beat frame by frame, what moved (orange brighter, blue darker)'].filter(Boolean).join(', ')}`}; under it the spectrum and the picture's change`);
   if (r.clip) console.log(`clip with sound: ${r.clip}`);
   else if (o.clip && !times && !o.song) console.log('no clip: it needs ffmpeg (on the PATH, or npm install ffmpeg-static)');
   process.exit(0); // Dawn keeps the event loop alive

@@ -4,11 +4,14 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { unzipSync } from './fflate.mjs';
 import { canvasMaker } from './node.mjs';
 import { download, step } from './progress.mjs';
 
 export const STUDIO = process.env.STVIS_STUDIO ?? 'https://stellio.ru/visualizer/studio/';
-export const FPS = 60, RATE = 48000, AHEAD = 0.15 * RATE, WINDOW = 2048 + 1024 + AHEAD;
+export const RATE = 48000, AHEAD = 0.15 * RATE, WINDOW = 2048 + 1024 + AHEAD;
+export let FPS = 60; // frames a second; a draft (preview --fast) draws 30
+export const setFps = fps => { FPS = fps; };
 const STATE_FLOATS = 64; // more than StvisFrameState has: a field the engine adds reads 0 until this file sets it
 
 export const CACHE = path.join(os.homedir(), '.cache', 'stvis-pack');
@@ -81,6 +84,22 @@ const GAUGE = `
 }`;
 const GAUGE_MS = 22; // the gauge's frame on a mid phone (Adreno 618), 1080 x 2340, fitted to presets measured there: right within 2 times
 
+/**
+ * The passes (indices) a frame nobody looks at may leave out: nothing the next frame reads (a feedback target, a
+ * buffer) comes from them. A compute pass always runs.
+ */
+export function idlePasses({ passes, targets = {} }) {
+  const needed = new Set(Object.keys(targets).filter(t => targets[t].feedback)), idle = new Set();
+  for (let i = passes.length - 1; i >= 0; i--) {
+    const p = passes[i];
+    if (!('compute' in p) && !needed.has(p.target)) idle.add(i);
+    else for (const r of p.reads ?? []) if (!r.endsWith(':prev')) needed.add(r);
+  }
+  return idle;
+}
+
+const NOTHING = new Proxy({}, { get: () => () => {} }); // a pass encoder that draws nothing
+
 /** One engine drawing one preset: load, cover, draw a frame of a scene, read it back as RGBA. */
 export class Engine {
   static async open(stvis, { width, height, engine, tier = 0 }) {
@@ -112,6 +131,7 @@ export class Engine {
     e.check(e.M.ccall('stvis_web_init', 'number', ['string', 'number', 'number', 'number', 'number'], ['#canvas', width, height, 2, 0]));
     e.M._stvis_web_set_quality_tier(tier);
     e.zip = fs.readFileSync(stvis);
+    e.idle = idlePasses(JSON.parse(new TextDecoder().decode(unzipSync(new Uint8Array(e.zip), { filter: f => f.name === 'manifest.json' })['manifest.json'])));
     e.zipAt = e.upload(e.zip);
     e.pcm = e.M._malloc(WINDOW * 4);
     e.state = e.M._malloc(STATE_FLOATS * 4);
@@ -261,8 +281,26 @@ export class Engine {
     this.lend([l.sung, l.next, l.data], (a, b, d) => this.M._stvis_web_set_lyrics(a, b, l.width, l.height, d));
   }
 
-  /** One frame at s.t seconds, s.pos of its track (s: the moment's { t, pos, playing, events, reduceMotion, overlay, coverRect }) over track, mono PCM or null. */
-  async draw(s, track) {
+  /** Renders a frame, leaving out the idle passes that clear what they draw (one that loads it keeps it for later). */
+  renderIdle() {
+    const { device } = this, make = device.createCommandEncoder.bind(device);
+    let n = 0;
+    device.createCommandEncoder = desc => {
+      const enc = make(desc);
+      for (const k of ['beginRenderPass', 'beginComputePass']) {
+        const begin = enc[k].bind(enc);
+        enc[k] = (pass = {}) => (this.idle.has(n++) && (pass.colorAttachments ?? []).every(a => !a || a.loadOp === 'clear') ? NOTHING : begin(pass));
+      }
+      return enc;
+    };
+    try { this.check(this.M._stvis_web_render_frame()); } finally { delete device.createCommandEncoder; }
+  }
+
+  /**
+   * One frame at s.t seconds, s.pos of its track (s: the moment's { t, pos, playing, events, reduceMotion, overlay,
+   * coverRect }) over track, mono PCM or null; as RGBA, or (look false) not read back, drawn only as far as later frames need.
+   */
+  async draw(s, track, look = true) {
     const { M, w, h, pitch, read, device } = this;
     const end = Math.round(s.t * RATE) + AHEAD, win = new Float32Array(WINDOW), from = end - WINDOW;
     if (track && s.playing) win.set(track.subarray(Math.max(0, from), Math.max(0, Math.min(end, track.length))), Math.max(0, -from));
@@ -274,6 +312,11 @@ export class Engine {
     M._stvis_web_set_frame_state(this.state, STATE_FLOATS);
     M._stvis_web_push_pcm(this.pcm, WINDOW, 1, RATE, AHEAD, 1 / FPS, 1);
     this.beat[0]++;
+    if (!look) {
+      if (process.env.STVIS_NO_IDLE) this.check(M._stvis_web_render_frame()); else this.renderIdle();
+      if (this.gpuErrors.size) throw Object.assign(new Error(`WebGPU: ${[...this.gpuErrors].join('; ')}`), { code: 'E_SHADER_COMPILE' });
+      return null;
+    }
     this.check(M._stvis_web_render_frame());
     const enc = device.createCommandEncoder();
     enc.copyTextureToBuffer({ texture: this.canvas.getContext().getCurrentTexture() }, { buffer: read, bytesPerRow: pitch }, [w, h]);

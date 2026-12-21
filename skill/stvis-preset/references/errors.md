@@ -48,3 +48,5 @@ Fixed-size targets are not scaled. User modes: **High**, **Balanced**, **Battery
 | `E_RENDER_BLACK` | Headless verification detected all-black or frozen frames. |
 | `E_GPU_LOST` | Browser Studio: the WebGPU device was lost while the preset ran. |
 | `E_INTERNAL` | Host or runtime failure outside the preset's control. |
+| `E_NETWORK` | `stvis-pack`: a download (the Studio's engine, a Studio track, clang) or the share upload failed after a retry; the line names the URL and what to do. |
+| `E_TIMEOUT` | `stvis-pack`: a step stalled (no frame for 20 s: an endless loop in `update.c` or a shader; GPU or engine start over 60 s); the line names the step, its time and the likely cause. |

@@ -6,14 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { CACHE, Engine, FPS, RATE, writeWhole } from './engine.mjs';
+import { CACHE, Engine, FPS, RATE, setFps, writeWhole } from './engine.mjs';
 import { download, step } from './progress.mjs';
 import { Sheet, moved, movedGain, thumb } from './sheet.mjs';
 
 const MUSIC = 10, PAUSE = 10; // seconds: the music, then a pause (--pause long), play, a new track a second later (--play: later); past END (--at) the first one again
 let PLAY, NEXT, BACK, END;
-const timeline = (pause, play) => { PLAY = PAUSE + pause; NEXT = PLAY + play; END = NEXT + 1; BACK = NEXT + 10; };
-timeline(1);
+export const timeline = (pause, play) => { PLAY = PAUSE + pause; NEXT = PLAY + play; END = NEXT + 1; BACK = NEXT + 10; };
 const HEAVY = 32; // ms a frame on a mid phone: twice what it has, as the estimate is right within 2 times
 const at = t => Math.round(t * FPS);
 
@@ -122,6 +121,13 @@ async function readTrack(name, start, seconds) {
   const b = decode(['-ss', String(start), ...(seconds ? ['-t', String(seconds)] : []), '-i', file, '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], '--audio');
   if (b.length < 8 * RATE) throw new Error(`--audio ${name}: no sound from ${start} s on`);
   return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~3)));
+}
+
+/** The video's picture at t seconds fitted into w x h on black, RGBA; black past its end. */
+function videoFrame(file, t, w, h) {
+  const px = decode(['-ss', String(t), '-i', file, '-frames:v', '1', '-vf', `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2`,
+    '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], '--reference');
+  return px.length === w * h * 4 ? px : Buffer.alloc(w * h * 4);
 }
 
 // ---- the track -----------------------------------------------------------------------------------------------------
@@ -292,7 +298,8 @@ function textContrast(s, from, to) {
  * o.times: only these seconds, larger, with no clip and no findings; with o.song, seconds of the whole song ([]: 8 over it).
  */
 export async function preview(stvis, out, o) {
-  timeline(o.pause ?? 1, o.play ?? 1);
+  timeline(o.pause, o.play);
+  setFps(o.fast ? 30 : 60);
   const over = o.transparent && o.over !== 'none';
   const till = Math.max(END, ...(o.times ?? []));
   const built = o.song && !o.audio && referenceTrack(MUSIC * RATE); // the built-in 10 s, round and round
@@ -307,7 +314,7 @@ export async function preview(stvis, out, o) {
   const cover = readCover(o.cover ?? 'color'), e = await Engine.open(stvis, o), lines = [], whole = [];
   e.passes = o.passes;
   e.tier = o.tier;
-  const total = FPS / 2 + (o.times ? at(Math.max(...o.times)) : at(END) - 1) + (o.times ? 0 : 6 * 3 * FPS + (o.tier ? 0 : 2.5 * FPS + 24));
+  const total = FPS / 2 + (o.times ? at(Math.max(...o.times)) : at(END) - 1) + (o.times || o.fast ? 0 : 6 * 3 * FPS + (o.tier ? 0 : 2.5 * FPS + 24));
   step(`rendering ${o.width}x${o.height} on ${e.gpuName}`, { count: e.beat, total: Math.round(total), stall: 20e3, // until the process ends
     why: 'no frame came: a loop that never ends, in update.c or a shader, or ffmpeg stopped taking the clip' });
   const [x0, y0, side] = coverAt(o.width, o.height), light = over && o.over === 'light';
@@ -319,14 +326,14 @@ export async function preview(stvis, out, o) {
     e.cover(cover, light);
     e.load(o.set);
     e.track(track1, song);
-    for (let f = 0; f < FPS / 2; f++) await e.draw(scene(f / FPS), null);
+    for (let f = 0; f < FPS / 2; f++) await e.draw(scene(f / FPS), null, false);
     e.load(o.set);
   };
 
   const tw = o.times ? Math.min(270, Math.floor(1568 / Math.min(8, o.times.length)) - 4) : 192;
   let parts, alone;
   // What each part of the spectrum does: the same 2.5 s of the track, then without it (half size: only compared)
-  if (!o.times) {
+  if (!o.times && !o.fast) {
     e.size(o.width >> 1, o.height >> 1);
     const len = 2.8 * RATE, loud = x => x.reduce((n, v) => n + v * v, 0), starts = Array.from({ length: 29 }, (_, i) => i * RATE / 4);
     const from = starts.reduce((a, b) => (loud(track.subarray(b, b + len)) > loud(track.subarray(a, a + len)) ? b : a));
@@ -338,7 +345,7 @@ export async function preview(stvis, out, o) {
       const frames = [];
       await begin();
       for (let f = 0; f < 2.5 * FPS; f++) {
-        const px = await e.draw({ ...scene(f / FPS), playing: true }, t);
+        const px = await e.draw({ ...scene(f / FPS), playing: true }, t, !t || (f >= FPS / 2 && f % 3 === 0));
         if (f >= FPS / 2 && f % 3 === 0) frames.push(blocks(px, e.w, e.h));
         if (!t) {
           if (over) layOver(px, half);
@@ -363,14 +370,17 @@ export async function preview(stvis, out, o) {
   }
 
   // The track, then a pause, play and a new track with another cover
-  const found = o.times ? [] : beats(rows), strongest = found.filter(f => f > 60).sort((a, b) => rise(b) - rise(a))[0] ?? at(6);
+  const found = o.times || o.fast ? [] : beats(rows), strongest = found.filter(f => f > 60).sort((a, b) => rise(b) - rise(a))[0] ?? at(6);
   function rise(f) { return rows[f + 4].subarray(6, 20).reduce((s, v) => s + v, 0) - rows[f - 2].subarray(6, 20).reduce((s, v) => s + v, 0); }
   const tops = o.times ?? [...(o.audio ? [1, 3, 5, 7, 9] : [1, 3.2, 5.2, 6.8, 9.6]), PLAY - 0.2, NEXT + 0.15, NEXT + 0.9];
   const names = o.times ? [] : [...(o.audio ? ['', '', '', '', ''] : ['calm', 'groove', 'build', 'drop', 'settle']), 'paused', 'new track', ''];
-  const burst = o.times ? [] : Array.from({ length: 8 }, (_, i) => strongest + i * 3);
+  const burst = o.times || o.fast ? [] : Array.from({ length: 8 }, (_, i) => strongest + i * 3);
   const last = o.times ? at(Math.max(...o.times)) : at(END) - 1;
+  // pause and resume, frame by frame where it matters: the last playing frame, into the pause, the first frames back
+  const turns = o.times ? [] : [['playing', at(PAUSE) - 1], ...[0.2, 0.5, 1, 2].filter(d => PAUSE + d < PLAY).map((d, i) => [`${i ? '' : 'pause '}+${d}s`, at(PAUSE + d)]),
+    ['resume', at(PLAY)], ['+0.5s', at(PLAY + 0.5)]];
   const clip = !o.times && o.clip && ffmpeg ? startClip(`${out}_clip.mp4`, track, o) : null;
-  const thumbs = new Map(), frames = [], change = [], bare = [], own = [];
+  const thumbs = new Map(), frames = [], change = [], bare = [], own = [], wholes = [];
   let last4, screen = over && playerScreen(o.width, o.height, light, cover), trail = null;
   await begin();
   for (let f = 0; f <= last; f++) {
@@ -381,7 +391,12 @@ export async function preview(stvis, out, o) {
     }
     if (f === at(BACK) + 1 && !o.song && over) screen = playerScreen(o.width, o.height, light, cover);
     if (f === at(NEXT) + 1 && !o.song && cover && over) screen = playerScreen(o.width, o.height, light, readCover('next')); // a frame late: the first one shows the preset's own jump
-    const px = await e.draw(scene(f / FPS), track);
+    // only some moments (--at, --song): the shots, and a look every 0.1 s for the picture's change under the spectrum
+    const px = await e.draw(scene(f / FPS), track, !o.times || f % at(0.1) === 0 || tops.some(t => at(t) === f));
+    if (!px) {
+      change.push(0);
+      continue;
+    }
     if (over) {
       if (!o.times) own.push(cover100(px));
       if (f % 30 === 0 && !o.times) bare.push(own.at(-1));
@@ -392,13 +407,14 @@ export async function preview(stvis, out, o) {
       trail = trail ? { ...t, rgb: t.rgb.map((v, i) => (light ? Math.min : Math.max)(v, trail.rgb[i])) } : t;
     }
     const s = small(e, px, 4);
-    change.push(f ? compare(last4, s).change : 0);
+    change.push(last4 ? compare(last4, s).change : 0);
     last4 = s;
     if (!o.times) frames.push(s);
-    if (tops.some(t => at(t) === f) || burst.includes(f)) thumbs.set(f, thumb(px, e.w, e.h, tw));
+    if (tops.some(t => at(t) === f) || burst.includes(f) || turns.some(([, g]) => g === f)) thumbs.set(f, thumb(px, e.w, e.h, tw));
     if (o.times?.length <= 4 && tops.some(t => at(t) === f)) { // few enough to look at whole, for a detail
       const s = new Sheet(e.w, e.h), file = `${out}_${+(f / FPS).toFixed(2)}s.png`;
-      s.image(0, 0, thumb(px, e.w, e.h, e.w));
+      wholes.push(thumb(px, e.w, e.h, e.w));
+      s.image(0, 0, wholes.at(-1));
       fs.writeFileSync(file, s.png());
       whole.push(file);
     }
@@ -417,12 +433,13 @@ export async function preview(stvis, out, o) {
     lines.push(`above the player (${o.over ?? 'dark'} screen here): covers ${pct(m('alpha'))} of it; adds ${m('dark').toFixed(1)} of 100 to a black screen, takes ${m('light').toFixed(1)} from a white one (0: not seen there)`);
   }
   let cost = null;
-  if (!o.times && !o.tier) { // timed while it plays, 2 s in
+  if (!o.times && !o.tier && !o.fast) { // timed while it plays, 2 s in
     await begin();
-    for (let f = 0; f < 2 * FPS; f++) await e.draw(scene(f / FPS), track);
+    for (let f = 0; f < 2 * FPS; f++) await e.draw(scene(f / FPS), track, false);
     cost = await e.cost();
   }
-  if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, engine: e, cost });
+  if (o.fast) lines.push('DRAFT (--fast): 30 fps at a small size, no beat, sound-part, jump or cost findings; run without --fast before you share');
+  if (!o.times) findings(lines, { alone, cov: own, calm: !o.audio, frames, change, rows, found, cover, engine: e, cost, fast: o.fast });
 
   // The last run's frames at the same moments, when there is one
   const same = JSON.stringify([o.src, tops, tw, o.width, o.height, o.audio, o.start, o.cover, o.track, o.lyrics, o.set, o.tier, o.over, o.reduceMotion, o.pause, o.play]);
@@ -443,12 +460,25 @@ export async function preview(stvis, out, o) {
   const th = thumbs.values().next().value.h, cols = Math.min(8, tops.length), line = th + 18;
   const groups = []; // rows of { label, image }
   const top = tops.map((t, i) => ({ label: `${+t.toFixed(2)}s ${names[i] ?? ''}`, image: thumbs.get(at(t)) }));
-  for (let i = 0; i < top.length; i += cols) groups.push(top.slice(i, i + cols));
+  const refs = o.reference && new Map(tops.map(t => [t, videoFrame(o.reference, t, e.w, e.h)]));
+  for (let i = 0; i < top.length; i += cols) {
+    groups.push(top.slice(i, i + cols));
+    if (refs) groups.push(tops.slice(i, i + cols).map(t => ({ label: `reference ${+t.toFixed(2)}s`, image: thumb(refs.get(t), e.w, e.h, tw) })));
+  }
+  if (refs && whole.length) { // the whole frames: the reference left of the preset's
+    whole.forEach((file, i) => {
+      const s = new Sheet(2 * e.w + 8, e.h);
+      s.image(0, 0, thumb(refs.get(tops[i]), e.w, e.h, e.w));
+      s.image(e.w + 8, 0, wholes[i]);
+      fs.writeFileSync(file, s.png());
+    });
+  }
+  if (turns.length) groups.push(turns.map(([label, f]) => ({ label, image: thumbs.get(f) })));
   if (before) groups.push(before.map((image, i) => ({ label: `before ${+tops[i].toFixed(2)}s`, image })));
   const gain = movedGain((o.times ? tops.map(at) : burst).map(f => thumbs.get(f)));
   if (o.times) {
     for (let i = 0; i < top.length; i += cols) groups.push(top.slice(i, i + cols).map(({ image }, j) => (i + j ? { label: 'moved', image: moved(top[i + j - 1].image, image, gain) } : null)));
-  } else {
+  } else if (burst.length) {
     groups.push(burst.map((f, i) => ({ label: `${(f / FPS).toFixed(2)}s ${i ? '' : 'beat'}`, image: thumbs.get(f) })));
     groups.push(burst.map((f, i) => (i ? { label: 'moved', image: moved(thumbs.get(burst[i - 1]), thumbs.get(f), gain) } : trail ? { label: 'paths in 1 s', image: trail } : { label: 'who moves what', image: parts })));
   }
@@ -491,7 +521,7 @@ function startClip(file, track, o) {
   return p;
 }
 
-function findings(lines, { alone, cov, calm, frames, change, rows, found, cover, engine, cost }) {
+function findings(lines, { alone, cov, calm, frames, change, rows, found, cover, engine, cost, fast }) {
   const bright = frames.map(s => { let v = 0; for (let i = 0; i < s.px.length; i += 3) v += luma(s.px, i); return v / (s.px.length / 3) / 2.55; });
   const own = cov.length ? cov.map(l => l.dark) : bright; // the preset's own light, without the sample screen
   if (found.length) {
@@ -507,13 +537,13 @@ function findings(lines, { alone, cov, calm, frames, change, rows, found, cover,
     const [lit, moves] = [more(own), more(change)], sign = v => `${v < 0 ? '' : '+'}${v}%`;
     lines.push(`the loud part against the calm start: light ${sign(lit)}, movement ${sign(moves)}${Math.max(Math.abs(lit), moves) < 15 ? ': THE SONG GETS BIG AND THE PICTURE DOES NOT' : ''}`);
   }
-  lines.push(`paused: ${effect(compare(frames[at(PLAY - 0.5)], frames[at(PLAY) - 1]))} in the last 0.5 s`);
+  pauseLines(lines, frames, change);
   lines.push(`new track${cover ? ' and cover' : ''}: ${effect(compare(frames[at(NEXT) - 1], frames[at(NEXT)]))} in its first frame (${change[at(NEXT) - 1].toFixed(1)} in the frame before)`);
   // a jump: far over the frames around it while the sound stays even
   const flux = rows.map((r, f) => (f ? r.reduce((s, v, i) => s + Math.abs(v - rows[f - 1][i]), 0) : 0)), even = median(flux);
   const near = f => [at(PAUSE), at(PLAY), at(NEXT)].some(b => f >= b - 1 && f < b + 12) || Math.max(...flux.slice(Math.max(0, f - 6), f + 4)) > 1.5 * even;
   const jumps = change.map((c, f) => (f > 30 && c > 2 && c > 8 * median(change.slice(f - 12, f + 13)) && !near(f) ? f : 0)).filter(Boolean);
-  if (jumps.length) lines.push(`JUMPS with nothing in the sound to explain them at ${jumps.slice(0, 8).map(f => `${(f / FPS).toFixed(2)} s`).join(', ')}`);
+  if (jumps.length && !fast) lines.push(`JUMPS with nothing in the sound to explain them at ${jumps.slice(0, 8).map(f => `${(f / FPS).toFixed(2)} s`).join(', ')}`);
   // flashes: the whole picture up and down by 10 or more
   let flashes = 0, from = bright[0], dir = 0;
   const times = [];
@@ -528,10 +558,28 @@ function findings(lines, { alone, cov, calm, frames, change, rows, found, cover,
   }
   const stats = engine.M._malloc(15 * 8);
   engine.M._stvis_web_get_stats(stats);
-  if (!cost) lines.push(`cost: not measured (${engine.tier ? 'only without --tier' : 'this GPU has no clock to read, or is a program'})`);
+  if (!cost) lines.push(`cost: not measured (${fast ? 'not in a draft' : engine.tier ? 'only without --tier' : 'this GPU has no clock to read, or is a program'})`);
   else {
     const all = cost.passes.reduce((a, b) => a + b, 0), by = cost.passes.map((v, i) => [engine.passes[i], Math.round(v / all * 100)]).filter(p => p[1] >= 5).sort((a, b) => b[1] - a[1]);
     lines.push(`${cost.ms > HEAVY ? 'TOO HEAVY FOR A PHONE, the app will draw it smaller and blurrier' : 'cost'}: about ${Math.round(cost.ms)} ms of GPU a frame on a mid phone at full size (right within 2 times, so a change of a few ms may be none; it has 16, at 60 fps 8): ${by.map(p => `${p[0]} ${p[1]}%`).join(', ')}`);
   }
   lines.push(`${(engine.M.HEAPF64[(stats >> 3) + 2] / 1048576).toFixed(1)} MB of 64 MB GPU memory at ${engine.w} x ${engine.h} (drawn here by ${engine.gpuName})`);
+}
+
+/**
+ * The pause and the resume: a jump into either (far over a playing frame's change), a freeze at once, how long the
+ * picture takes to come to rest and what still moves at the end of the pause.
+ */
+export function pauseLines(lines, frames, change) {
+  const p = at(PAUSE), q = at(PLAY), playing = median(change.slice(p - FPS / 2, p)), jump = c => c > Math.max(1.5, 4 * playing);
+  const was = `a playing frame changes by ${playing.toFixed(1)}`;
+  lines.push(`pause: its first frame changes by ${change[p].toFixed(1)} (${was})${jump(change[p]) ? ': A JUMP INTO THE PAUSE, ease into it' : ''}`);
+  const rest = f => compare(frames[f], frames[Math.min(f + at(0.25), q - 1)]).change < 0.1; // still for a quarter second
+  let settled = q - 1;
+  while (settled > p && rest(settled - 1)) settled--;
+  const held = compare(frames[p - 1], frames[q - 1]).change;
+  if (playing > 0.3 && settled - p < at(0.25)) {
+    lines.push(`after the pause: FROZE AT ONCE, at rest ${((settled - p) / FPS).toFixed(2)} s in, ${held < 1 ? 'holding the last playing picture' : `${held.toFixed(1)} off the last playing picture`} (a warning: fine when the preset means to hold its last frame; else ease into a paused look)`);
+  } else lines.push(`after the pause: ${rest(q - 1 - at(0.25)) ? `at rest ${((settled - p) / FPS).toFixed(2)} s in` : `STILL MOVING after ${PLAY - PAUSE} s`}; ${effect(compare(frames[q - FPS / 2], frames[q - 1]))} in its last 0.5 s`);
+  lines.push(`resume: its first frame changes by ${change[q].toFixed(1)}${jump(change[q]) ? ': A JUMP OUT OF THE PAUSE, ease out of it' : ''}`);
 }

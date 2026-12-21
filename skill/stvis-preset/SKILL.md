@@ -12,7 +12,7 @@ A preset is a folder: `manifest.json`, GLSL 450 shaders, optional images. Packed
 ```sh
 npm install "https://github.com/stelliosoft/stellio-visualizer-presets/releases/latest/download/stvis-pack.tgz"   # in the folder you work in; Node 20+, no compiler
 cp -r <skill>/examples/glow my_preset   # then change id, name, author in manifest.json
-npx stvis-pack preview my_preset        # packs and looks, about 6 s
+npx stvis-pack preview my_preset --fast # packs and looks: a draft, about 2 s
 ```
 
 - `examples/glow`: a full background: state kept between frames, each part of the spectrum its own light. Three short passes, start here.
@@ -23,13 +23,14 @@ npx stvis-pack preview my_preset        # packs and looks, about 6 s
 
 ## The loop
 
-Edit, run `npx stvis-pack preview my_preset`, **open the sheet it names and look**, read its lines, decide one change. Never hand over a preset you have not seen. The person can watch meanwhile: `npx stvis-pack live my_preset` prints an address, and the page there redraws on each save.
+Edit, run `npx stvis-pack preview my_preset --fast`, **open the sheet it names and look**, read its lines, decide one change. The draft (30 fps, small) is the loop's; once it looks right, the full `preview` (beats, what each part of the spectrum moves, cost) and its CAPITALS fixed, before *Before you finish*. Never hand over a preset you have not seen. The person can watch meanwhile: `npx stvis-pack live my_preset` prints an address, and the page there redraws on each save.
 
-- The sheet: moments of the track (calm, groove, build, drop, settle, paused, a new track), the same moments before your edit, one beat frame by frame, who moves what (bass red, mids green, highs blue: white is all three in one place; for a picture that moves by itself, like falling particles, their paths over 1 s instead), what moved between the beat's frames, and the spectrum over the picture's change. A beat in the spectrum with no bump under it is a beat nobody sees.
-- The lines say how much the picture changes with no sound, on each beat, while paused, and what the bass, the mids and the highs each do, whether they do it in places of their own, and how much the loud part differs from the calm start. CAPITALS name a fault. As a feel: a beat that changes the picture by under 1 is barely seen, 2 to 4 is gentle, over 8 is strong; a small subject reads lower.
+- The sheet: moments of the track (calm, groove, build, drop, settle, paused, a new track), the pause and resume (the last playing frame, +0.2 s to +2 s into the pause, the first frame back, 0.5 s on), the same moments before your edit, one beat frame by frame, who moves what (bass red, mids green, highs blue: white is all three in one place; for a picture that moves by itself, like falling particles, their paths over 1 s instead), what moved between the beat's frames, and the spectrum over the picture's change. A beat in the spectrum with no bump under it is a beat nobody sees.
+- The lines say how much the picture changes with no sound, on each beat, how the pause goes (a jump into it, frozen at once, when it comes to rest, what still moves) and the resume, and what the bass, the mids and the highs each do, whether they do it in places of their own, and how much the loud part differs from the calm start. CAPITALS name a fault. As a feel: a beat that changes the picture by under 1 is barely seen, 2 to 4 is gentle, over 8 is strong; a small subject reads lower.
 - The song as a whole: `--song --audio fireworks`: 8 moments of all of it, 15 s to make; `--song --at 60,170` for some. Look at it when anything grows, builds or counts on where the song is.
-- A closer look: `--from 3 --to 3.6 --frames 8`, `--at 1.5,7 --width 1080 --height 1920` (up to 4 moments: each is also written whole, to see a detail); `--from 10 --to 24 --frames 14`: a pause, play at 11, another track at 12 s, the first one again at 22; `--pause 8` holds the pause 8 s, for a paused look that takes seconds to settle, and moves the rest later by as much; `--play 5` plays 5 s before the new track, to see a whole resume. Something that must hold still (an object at rest while the camera rests): measure it, not by eye: a copy of the preset drawing it flat red, its edges fitted across `--at` frames, under 1 px of drift. `--clip` writes a video with sound for the person (not with `--song`).
-- An error names your file and line. The codes: `references/errors.md`.
+- A closer look: `--from 3 --to 3.6 --frames 8`, `--at 1.5,7 --width 1080 --height 1920` (up to 4 moments: each is also written whole, to see a detail); `--from 10 --to 24 --frames 15`: a pause, play at 12.5, another track at 13.5 s, the first one again at 23.5; `--pause 8` holds the pause 8 s (2.5 by default), for a paused look that takes seconds to settle, and moves the rest later by as much; `--play 5` plays 5 s before the new track, to see a whole resume. Something that must hold still (an object at rest while the camera rests): measure it, not by eye: a copy of the preset drawing it flat red, its edges fitted across `--at` frames, under 1 px of drift. `--clip` writes a video with sound for the person (not with `--song`).
+- A video to match (the person's recording of a look): `--reference clip.mp4`: the preset over the video's sound, each still above the video's frame of the same second.
+- An error names your file and line. The codes: `references/errors.md`. A long step says every 5 s that it is still at it; a stalled one ends the run with `E_TIMEOUT` naming it, a failed download with `E_NETWORK` and what to do.
 
 ## No shell (a chat)
 
