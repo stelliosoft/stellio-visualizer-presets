@@ -23,7 +23,7 @@ void main() {
     if (cov.x > 0.001) {
         vec2 q = cover_uv(v_uv);
         vec3 art = stvis_sample_target(u_pass_1, vec2(clamp(q.x, 0.01, 0.99) * 0.5, clamp(q.y, 0.01, 0.99))).rgb;
-        c += art * art * 0.5 * inside(q) * smoothstep(0.0, 0.1, off_paper(q, vec3(0.5), cov.x));
+        c += art * art * 0.5 * inside(q) * smoothstep(0.0, 0.1, off_paper(q, vec3(0.5), cov.x, reveal_way().xy));
     }
     frag_color = vec4(c, word * words_over(cov.x));
 }
