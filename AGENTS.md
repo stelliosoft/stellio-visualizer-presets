@@ -23,6 +23,11 @@ Public repo: the official `.stvis` presets (`presets/`), `stvis-pack` (`tools/st
 commit (`` - `pack/id` **Name**: what it shows. Learn: what its source teaches ``). The skill names no preset of
 `presets/`; it points at `PRESETS.md`. `npm test` fails on either drift.
 
+## Review
+
+The owner judges a changed preset by a direct stellio.ru link that plays it live, never a rendered video: stellio's
+`scripts/stellioru/stellio-admin.ts presets review <file.stvis>` prints it (stellio's skill `stellio-admin`).
+
 ## Checks
 
 `npm test` packs every preset against `tools/stvis-pack/test/expected.json` (`UPDATE_EXPECTED=1 npm test` after an
