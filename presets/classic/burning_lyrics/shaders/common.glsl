@@ -31,7 +31,7 @@ vec4 busy_box() {
 }
 
 // Light as the screen shows it. The paper and the flames are kept this way, so most of the screen needs no powers
-mediump vec3 shown(mediump vec3 c) { return pow(1.0 - exp(-c * 1.5), vec3(1.0 / 2.2)); }
+mediump vec3 shown(vec3 c) { vec3 l = 1.0 - exp(-c * 1.5); return pow(l, vec3(1.0 / 2.2)); } // l full precision: half steps show as rings in the dark
 mediump vec3 light_of(mediump vec3 c) { return -log(max(1.0 - pow(c, vec3(2.2)), 0.003)) / 1.5; }
 
 // Playing, the words lie over the cover too; paused they go with the paper. cov: how far the cover is free

@@ -30,5 +30,5 @@ light, blurred) -> `sparks` -> `paper`, `flame` (both as the screen shows them, 
 any of the cover shows), `spark`.
 
 What is one for the whole picture is worked out in a vertex shader and handed on `flat`. On an Adreno 618 (1080x2400,
-Balanced) a frame is 5.8 million GPU cycles with the words burning and 7.9 while a new cover burns in, against 8.7 and 9.4
-in 1.1.0: 30 fps at 180 to 270 of its 700 MHz.
+Balanced, its top clock of 700 MHz) a frame takes 7.7 ms with the words burning and 10.1 while a new cover burns in,
+against 11.0 and 11.9 in 1.1.0. The Mac and iPhone packs have no half precision: what `mediump` does shows on a phone only.
