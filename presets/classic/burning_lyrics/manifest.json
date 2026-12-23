@@ -3,7 +3,7 @@
   "id": "burning_lyrics",
   "name": "Burning Lyrics",
   "author": "Stellio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "inputs": ["spectrum", "energy", "lyrics", "track_text", "cover", "palette"],
   "optional_inputs": ["lyrics", "cover"],
   "requires": ["compute"],
@@ -21,7 +21,7 @@
   "buffers": { "sparks": { "count": 1576, "stride": 32 } },
   "targets": {
     "state":  { "format": "rgba32f", "width": 12, "height": 1, "feedback": true, "filter": "nearest" },
-    "layout": { "format": "rgba32f", "width": 64, "height": 2, "feedback": true, "filter": "nearest" },
+    "layout": { "format": "rgba32f", "width": 66, "height": 4, "feedback": true, "filter": "nearest" },
     "covers": { "format": "rgba8", "width": 512, "height": 256, "feedback": true },
     "ink":    { "format": "rgba16f", "scale": 0.5, "feedback": true },
     "vel":    { "format": "rgba16f", "scale": 0.125 },
@@ -35,7 +35,7 @@
   },
   "passes": [
     { "id": "state",  "geometry": "fullscreen", "shader": "state",  "target": "state",  "reads": ["state:prev", "audio", "lyrics"] },
-    { "id": "layout", "geometry": "fullscreen", "shader": "layout", "target": "layout", "reads": ["state", "layout:prev", "lyrics"] },
+    { "id": "layout", "geometry": "fullscreen", "shader": "layout", "target": "layout", "reads": ["state", "layout:prev", "lyrics", "track_text"] },
     { "id": "covers", "geometry": "fullscreen", "shader": "covers", "target": "covers", "reads": ["covers:prev", "state", "cover"] },
     { "id": "ink",    "geometry": "instanced_quad", "shader": "ink", "instances": 655, "target": "ink", "blend": "none", "reads": ["state", "layout", "ink:prev", "lyrics", "track_text", "asset:0"] },
     { "id": "vel",    "geometry": "fullscreen", "shader": "vel",    "target": "vel",    "reads": ["pc:prev", "heat:prev", "state", "asset:0"] },

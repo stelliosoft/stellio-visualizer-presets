@@ -23,7 +23,7 @@ highs throw sparks.
 
 ## Passes
 
-`state` and `layout` (memory, where each word stands) -> `covers` (this cover and the last) -> `ink` (the letters and how
+`state` and `layout` (memory, where each word stands: a block's ink, measured in its picture, is centred on the cover) -> `covers` (this cover and the last) -> `ink` (the letters and how
 long each has burnt) -> `vel`, `pa`, `pc` (the air, a small fluid) -> `heat` (what burns) -> `light`, `glow` (the fire's
 light, blurred) -> `sparks` -> `paper`, `flame` (both as the screen shows them, at a third of its size) -> the screen:
 `sheet` (where no word or cover can be, two reads a pixel), `words` (the rest), `spark`.

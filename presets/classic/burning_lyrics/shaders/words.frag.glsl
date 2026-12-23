@@ -27,13 +27,13 @@ void main() {
     vec2 in_ = min(cq, 1.0 - cq);
     if (cov > 0.001 && min(in_.x, in_.y) > 0.0) {
         bool busy = cov < 0.997 || swap < 0.999;
-        // paused it is the cover and nothing else
-        vec3 rg = busy ? rag(cq) : vec3(0.0), pic = art(cq);
+        // paused it is the cover and nothing else; of two covers only the one that shows here is read
+        vec3 rg = busy ? rag(cq) : vec3(0.0), pic = vec3(0.0);
         float open = busy ? off_paper(cq, rg, cov) : 1.0, fr = smoothstep(0.0, 0.006, open);
-        if (swap < 0.999) {
-            float s = new_cover(cq, rg, swap);
-            vec3 old = stvis_sample_target(u_pass_0, vec2(0.5 + 0.5 * clamp(cq.x, 0.003, 0.997), cq.y)).rgb * (1.0 - 0.9 * smoothstep(-0.10, -0.005, s)); // browns and blackens before it goes
-            pic = mix(old, pic, smoothstep(0.0, 0.006, s));
+        if (fr > 0.0) {
+            float s = swap < 0.999 ? new_cover(cq, rg, swap) : 1.0, now = smoothstep(0.0, 0.006, s);
+            if (now > 0.0) pic = art(cq) * now;
+            if (now < 1.0) pic += stvis_sample_target(u_pass_0, vec2(0.5 + 0.5 * clamp(cq.x, 0.003, 0.997), cq.y)).rgb * (1.0 - 0.9 * smoothstep(-0.10, -0.005, s)) * (1.0 - now); // browns and blackens before it goes
             front = v_swap * smoothstep(0.012, 0.0, abs(s)) * fr;
         }
         if (cov < 0.997) {

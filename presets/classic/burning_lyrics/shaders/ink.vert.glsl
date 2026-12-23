@@ -58,9 +58,8 @@ void main() {
         if (v_dim < 0.01) h = vec2(0.0);
     } else if (id >= 128 && s8.y > 0.002) {
         r = stvis_track_text(id - 128);
-        float s = id == 128 ? min(0.96 / max(r.z, 0.01), 2.6) : min(0.5, 0.8 / max(r.z, 0.01));
-        h = vec2(0.5 * r.z, 0.25 * r.w) * s;
-        c = vec2(0.5, 0.45 * tall + (id == 128 ? 0.0 : 0.25 * stvis_track_text(0).w * min(0.96 / max(stvis_track_text(0).z, 0.01), 2.6) + h.y + 0.02));
+        vec4 l = stvis_fetch(u_vpass_1, ivec2(id - 64, 0));
+        c = l.xy; h = l.zw;
         v_time = vec4(id == 128 ? 0.0 : 1.0, 1.0, 0.0, 1.0);
         v_dim = s8.y;
     }
