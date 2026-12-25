@@ -11,6 +11,13 @@ flat in float v_way;
 flat in vec4 v_from;
 out vec4 frag_color;
 
+// The corner radius of the cover's shape, a share of its side: how far from its corner the diagonal is clear
+float cover_corner() {
+    float lo = 0.0, hi = 0.15;
+    for (int i = 0; i < 6; i++) { float at = 0.5 * (lo + hi); if (stvis_sample_image(u_cover_tex, vec2(at)).a < 0.5) lo = at; else hi = at; }
+    return lo > 0.0 ? min(lo / 0.2929, 0.5) : 0.0;
+}
+
 void main() {
     float dt = clamp(u_dt, 0.001, 0.05), t = mod(u_time, 1000.0);
     float bass = v_push.x, mid = v_push.y, high = v_push.z, big = v_push.w, play = v_song.w;
@@ -29,7 +36,7 @@ void main() {
     float ash = p.g * exp(-dt * 1.1); vec2 k = p.ba;
 
     vec2 cq = v_cq;
-    float in_c = inside(cq), open = -1.0;
+    float in_c = inside(cq) * stvis_sample_image(u_cover_tex, clamp(cq, 0.0, 1.0)).a, open = -1.0;
     vec3 rg = vec3(0.0);
     if (in_c > 0.0 && (cov.x > 0.0 || cov.y < 0.999)) { rg = rag(cq); open = off_paper(cq, rg, cov.x, v_from.xy); }
     float sheet = 1.0 - in_c * smoothstep(0.0, 0.02, open) * step(0.001, cov.x);
@@ -59,7 +66,7 @@ void main() {
     // a low fire under the screen that jumps with the bass: hung from its top where the fire falls, blown in from the side
     // by a wind, a burning frame round the cover in a whirl
     float bd = falls > 0.5 ? 1.0 - uv.y : uv.y;
-    if (way > 3.5) { vec4 b = cover_box(); vec2 e = abs(uv - b.xy - 0.5 * b.zw) - 0.5 * b.zw; e.x *= aspect(); bd = abs(max(e.x, e.y) - 0.012) + 0.008; }
+    if (way > 3.5) { vec4 b = cover_box(); vec2 e = abs(uv - b.xy - 0.5 * b.zw) - 0.5 * b.zw; e.x *= aspect(); float r = cover_corner() * b.w, d = max(e.x, e.y); if (r > 0.0) d = min(d + r, 0.0) + length(max(e + r, 0.0)) - r; bd = abs(d - 0.012) + 0.008; }
     else if (way > 2.5) bd = (u_track_seed > 0.5 ? uv.x : 1.0 - uv.x) * aspect() + 0.03 * smoothstep(0.30, 0.55, uv.y);
     float bed = smoothstep(0.02 + 0.02 * bass, 0.0, bd) * smoothstep(0.35, 0.75, n.r * 0.6 + m.g * 0.4 + 0.18 * bass) * (0.12 + 0.55 * bass) * (0.35 + 1.0 * big) * (way > 2.5 ? 0.62 : 1.0);
     fuel = max(fuel, bed * play * stvis_param(1));

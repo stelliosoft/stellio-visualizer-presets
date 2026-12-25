@@ -43,9 +43,9 @@ void main() {
         if (fr > 0.0) {
             mediump float s = swap < 0.999 ? new_cover(cq, rg, swap, v_from.zw) : 1.0, now = smoothstep(0.0, 0.006, s);
             if (now > 0.0) pic = art(cq) * now;
-            mediump vec4 was = now < 1.0 ? stvis_sample_target(u_pass_0, vec2(0.5 + 0.5 * clamp(cq.x, 0.003, 0.997), max(cq.y, 0.006))) : vec4(0.0);
+            mediump vec4 was = now < 1.0 ? stvis_sample_target(u_pass_0, vec2(0.5 + 0.5 * clamp(cq.x, 0.003, 0.997), cq.y)) : vec4(0.0);
             shape = mix(was.a, shape, now);
-            if (now < 1.0) pic += was.rgb * (1.0 - 0.9 * smoothstep(-0.10, -0.005, s)) * (1.0 - now); // browns and blackens before it goes
+            if (now < 1.0) pic += was.rgb / max(was.a, 0.004) * (1.0 - 0.9 * smoothstep(-0.10, -0.005, s)) * (1.0 - now); // browns and blackens before it goes
             front = v_swap * smoothstep(0.012, 0.0, abs(s)) * fr;
         }
         if (cov < 0.997) {

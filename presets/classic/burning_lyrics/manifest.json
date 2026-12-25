@@ -39,7 +39,7 @@
     { "id": "ink",    "geometry": "instanced_quad", "shader": "ink", "instances": 655, "target": "ink", "blend": "none", "reads": ["state", "layout", "ink:prev", "lyrics", "track_text", "asset:0"] },
     { "id": "vel",    "geometry": "fullscreen", "shader": "vel",    "target": "vel",    "reads": ["pc:prev", "heat:prev", "state", "asset:0"] },
     { "id": "pc",     "geometry": "fullscreen", "shader": "project", "target": "pc",     "reads": ["pc:prev", "vel"] },
-    { "id": "heat",   "geometry": "fullscreen", "shader": "heat",   "target": "heat",   "reads": ["heat:prev", "pc", "ink", "state", "asset:0", "audio"] },
+    { "id": "heat",   "geometry": "fullscreen", "shader": "heat",   "target": "heat",   "reads": ["heat:prev", "pc", "ink", "state", "asset:0", "audio", "cover"] },
     { "id": "light",  "geometry": "fullscreen", "shader": "light",  "target": "light",  "reads": ["heat", "covers", "state", "ink"] },
     { "id": "glow",   "geometry": "fullscreen", "shader": "glow",   "target": "glow",   "reads": ["light"] },
     { "id": "sparks", "compute": "sparks", "threads": 1576, "buffers": ["sparks"], "reads": ["pc", "ink", "state", "heat"] },
