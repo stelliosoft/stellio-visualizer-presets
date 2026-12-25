@@ -40,10 +40,10 @@ void main() {
         uvec2 cell = uvec2(min(b * GF, vec2(GF - 1.0)));
         Flight f = flightOf(cell, big, gat, stvis_fetch(u_pass_0, ivec2(5, 0)).w);
         if (f.kind < 0.5) {
-            vec3 c = stvis_sample_image(u_cover_tex, cropUv(b, box.z / box.w)).rgb;
-            if (u_has_cover < 0.5) c = mix(vec3(0.80, 0.64, 0.44), u_palette_accent.rgb, 0.3);
-            col = c;
-        } else {
+            vec4 c = stvis_sample_image(u_cover_tex, cropUv(b, box.z / box.w));
+            if (u_has_cover < 0.5) c = vec4(mix(vec3(0.80, 0.64, 0.44), u_palette_accent.rgb, 0.3), 1.0);
+            col = mix(col, c.rgb, c.a); // a round cover has clear corners: the ground there
+        } else if (u_has_cover < 0.5 || stvis_sample_image(u_cover_tex, cropUv(b, box.z / box.w)).a > 0.5) {
             // the hole a grain left: the ground, darker under the sand cover so the grains stand out
             col *= f.kind > 1.5 ? 0.7 : 0.85;
         }

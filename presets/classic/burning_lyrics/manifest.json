@@ -3,7 +3,7 @@
   "id": "burning_lyrics",
   "name": "Burning Lyrics",
   "author": "Stellio",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "inputs": ["spectrum", "energy", "lyrics", "track_text", "cover", "palette"],
   "optional_inputs": ["lyrics", "cover"],
   "requires": ["compute"],

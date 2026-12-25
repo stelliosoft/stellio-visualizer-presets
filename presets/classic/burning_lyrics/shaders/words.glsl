@@ -37,19 +37,23 @@ void main() {
     if (cov > 0.001 && min(in_.x, in_.y) > 0.0) {
         bool busy = cov < 0.997 || swap < 0.999;
         // paused it is the cover and nothing else; of two covers only the one that shows here is read
+        mediump float shape = stvis_sample_image(u_cover_tex, cq).a; // a round cover has clear corners: paper there
         mediump vec3 rg = busy ? rag(cq) : vec3(0.0), pic = vec3(0.0);
         mediump float open = busy ? off_paper(cq, rg, cov, v_from.xy) : 1.0, fr = smoothstep(0.0, 0.006, open);
         if (fr > 0.0) {
             mediump float s = swap < 0.999 ? new_cover(cq, rg, swap, v_from.zw) : 1.0, now = smoothstep(0.0, 0.006, s);
             if (now > 0.0) pic = art(cq) * now;
-            if (now < 1.0) pic += stvis_sample_target(u_pass_0, vec2(0.5 + 0.5 * clamp(cq.x, 0.003, 0.997), cq.y)).rgb * (1.0 - 0.9 * smoothstep(-0.10, -0.005, s)) * (1.0 - now); // browns and blackens before it goes
+            mediump vec4 was = now < 1.0 ? stvis_sample_target(u_pass_0, vec2(0.5 + 0.5 * clamp(cq.x, 0.003, 0.997), max(cq.y, 0.006))) : vec4(0.0);
+            shape = mix(was.a, shape, now);
+            if (now < 1.0) pic += was.rgb * (1.0 - 0.9 * smoothstep(-0.10, -0.005, s)) * (1.0 - now); // browns and blackens before it goes
             front = v_swap * smoothstep(0.012, 0.0, abs(s)) * fr;
         }
         if (cov < 0.997) {
             pic *= mix(smoothstep(0.0, 0.10, open) * 0.85 + 0.15, 1.0, smoothstep(0.9, 1.0, cov));
             front += v_front * smoothstep(0.012, 0.0, abs(open));
         }
-        free = fr;
+        free = fr * shape;
+        front *= shape;
         face = pic;
     }
     mediump float light = v_hot.w * free;

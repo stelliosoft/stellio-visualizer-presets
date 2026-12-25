@@ -6,10 +6,11 @@ void main() {
     ivec2 at = ivec2(gl_FragCoord.xy);
     bool fresh = stvis_fetch(u_pass_1, ivec2(6, 0)).z == 0.0;
     vec3 c;
-    if (at.x < 256) c = stvis_sample_image(u_cover_tex, vec2(v_uv.x * 2.0, v_uv.y)).rgb;
-    else c = stvis_fetch(u_pass_0, fresh ? at - ivec2(256, 0) : at).rgb;
+    float shape; // the cover's own: a round one has clear corners
+    if (at.x < 256) { vec4 t = stvis_sample_image(u_cover_tex, vec2(v_uv.x * 2.0, v_uv.y)); c = t.rgb * t.a; shape = t.a; }
+    else { vec4 t = stvis_fetch(u_pass_0, fresh ? at - ivec2(256, 0) : at); c = t.rgb; shape = t.a; }
     // a, for `words`, which has no read left for the state: how far the cover is free, in two texels, and the colour it burns in
     float cov = stvis_fetch(u_pass_1, ivec2(6, 0)).x * 255.0;
-    float a = at.y > 0 ? 1.0 : at.x == 0 ? floor(cov) / 255.0 : at.x == 1 ? fract(cov) : at.x == 2 ? stvis_fetch(u_pass_1, ivec2(7, 0)).x * 0.5 : 1.0;
+    float a = at.y > 0 ? shape : at.x == 0 ? floor(cov) / 255.0 : at.x == 1 ? fract(cov) : at.x == 2 ? stvis_fetch(u_pass_1, ivec2(7, 0)).x * 0.5 : 1.0;
     frag_color = vec4(u_frame < 1.0 && at.x >= 256 ? vec3(0.0) : c, a);
 }

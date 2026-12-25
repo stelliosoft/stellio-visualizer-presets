@@ -1,4 +1,4 @@
-// The cover under the water: a square COVER metres wide, fixed where it hangs, COVER_AWAY ahead of where the camera comes
+// The cover under the water: COVER metres wide, in its own shape (a round one has clear corners), fixed where it hangs, COVER_AWAY ahead of where the camera comes
 // to rest paused (quad.glsl), facing it. Nothing moves it: the camera's dive brings it into view, and at rest it is still.
 // Where the ray d meets it: q its uv, at how far; returns how much shows
 float cover_hit(vec3 cam, vec3 d, out vec2 q, out float at) {
@@ -10,7 +10,9 @@ float cover_hit(vec3 cam, vec3 d, out vec2 q, out float at) {
     vec3 p = cam + d * at - o;
     q = vec2(dot(p, r), dot(p, u)) / COVER + 0.5;
     vec2 edge = smoothstep(vec2(0.0), vec2(at * 5.0 * 2.0 * cam_tan().y / u_resolution.y / COVER), min(q, 1.0 - q));
-    return edge.x * edge.y * step(0.0, at) * smoothstep(0.0, 0.95, SHOWN.y); // the eased value stalls short of 1 in a half float: the water behind would leak through
+    if (edge.x * edge.y <= 0.0) return 0.0;
+    float square = stvis_sample_image(u_cover_tex, vec2(0.01)).a; // a round cover brings its own soft edge
+    return mix(1.0, edge.x * edge.y, square) * stvis_sample_image(u_cover_tex, q).a * step(0.0, at) * smoothstep(0.0, 0.95, SHOWN.y); // the eased value stalls short of 1 in a half float: the water behind would leak through
 }
 // The sunlight the waves above gather on it, 0 to 1
 float lens(vec2 q) { // how much the waves over q gather the light: the refracted grid's area, shrunk

@@ -3,7 +3,7 @@
   "id": "ocean_lyrics",
   "name": "Ocean Lyrics",
   "author": "Stellio",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "license": "Apache-2.0",
   "description": "A dusk sea that rolls in on the bass, breaks, foams with the highs and takes the cover's colours; pause it and you sink under, where the cover hangs in the water, lit by the waves above; while a song with timed lyrics plays, its line stands in the sky, word by word where the lyrics say when each is sung. All on the GPU. The waves are those of Vercel Labs' ocean-wasm example (Apache-2.0), rewritten as shaders; the look was inspired by Karan Ganesan's Ocean Live.",
   "inputs": ["spectrum", "energy", "cover", "lyrics"],
@@ -43,7 +43,7 @@
     {"id": "water", "geometry": "instanced_quad", "instances": 30000, "shader": "water", "target": "scene", "depth_test": true, "reads": ["sea", "state", "sky", "noise"]},
     {"id": "far", "geometry": "instanced_quad", "instances": 1, "shader": "far", "target": "scene", "clear": false, "depth_test": true, "reads": ["noise", "state"]},
     {"id": "spray", "geometry": "instanced_quad", "instances": 14000, "shader": "spray", "target": "scene", "clear": false, "depth_test": true, "blend": "additive", "optional": true, "reads": ["sea", "state"]},
-    {"id": "rays", "geometry": "instanced_quad", "instances": 1, "shader": "rays", "target": "rays", "reads": ["sea", "state", "noise"]},
+    {"id": "rays", "geometry": "instanced_quad", "instances": 1, "shader": "rays", "target": "rays", "reads": ["sea", "state", "noise", "cover"]},
     {"id": "final", "geometry": "instanced_quad", "instances": 1, "shader": "final", "target": "screen", "reads": ["scene", "sea", "state", "rays", "cover"]},
     {"id": "words", "geometry": "instanced_quad", "instances": 1, "shader": "words", "target": "screen", "clear": false, "blend": "premultiplied", "reads": ["state", "lyrics"]}
   ]

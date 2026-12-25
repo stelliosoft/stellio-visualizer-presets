@@ -49,6 +49,10 @@ void main() {
     vec4 c4 = stvis_fetch(u_pass_0, ivec2(4, 0));
     float form = stvis_fetch(u_pass_0, ivec2(5, 0)).w;
     Grain g = grains[i];
+    if (u_has_cover > 0.5 && stvis_sample_image(u_cover_tex, cropUv(bu, A)).a < 0.5) { // a round cover's clear corner: no grain
+        if (g.c.z != 0.0) { g.c.z = 0.0; grains[i] = g; }
+        return;
+    }
     Flight f = flightOf(cell, big, gat, form);
     if (f.kind < 0.5) {
         // home: the composite draws its cell; write only on landing (the buffer is 12 MB a frame to rewrite)
