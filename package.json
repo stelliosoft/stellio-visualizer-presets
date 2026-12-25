@@ -1,6 +1,6 @@
 {
   "name": "stvis-pack",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Packs and previews Stellio .stvis visualizer presets: sokol-shdc as WebAssembly, the same packer and engine as the Browser Studio",
   "type": "module",
   "private": true,
