@@ -3,7 +3,7 @@
   "id": "ocean_lyrics",
   "name": "Ocean Lyrics",
   "author": "Stellio",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "license": "Apache-2.0",
   "description": "A dusk sea that rolls in on the bass, breaks, foams with the highs and takes the cover's colours; pause it and you sink under, where the cover hangs in the water, lit by the waves above; while a song with timed lyrics plays, its line stands in the sky, word by word where the lyrics say when each is sung. All on the GPU. The waves are those of Vercel Labs' ocean-wasm example (Apache-2.0), rewritten as shaders; the look was inspired by Karan Ganesan's Ocean Live.",
   "inputs": ["spectrum", "energy", "cover", "lyrics"],

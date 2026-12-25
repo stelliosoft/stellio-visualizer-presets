@@ -337,7 +337,7 @@
   "src/shaders/words.vert.glsl": "65b06881ab9ecd77"
  },
  "classic/ocean_lyrics": {
-  "manifest.json": "5de158285ecf71a7",
+  "manifest.json": "e1241670e99bc414",
   "shaders/far.gl430.frag": "1888e1bc616f95d6",
   "shaders/far.gl430.vert": "226afa7720e7debe",
   "shaders/far.gles300.frag": "4d5dfaeb053c0868",
@@ -500,7 +500,7 @@
   "shaders/words.wgsl.vert": "9e3678fabb19b442",
   "src/LICENSE.md": "6bbf26264f5a7a1c",
   "src/NOTICE.md": "48b18cf3702820a1",
-  "src/manifest.json": "5de158285ecf71a7",
+  "src/manifest.json": "e1241670e99bc414",
   "src/shaders/air.glsl": "15bfb87272e20ad5",
   "src/shaders/common.glsl": "d88a06b1f8ffaf70",
   "src/shaders/cover.glsl": "7bccf727e33e1420",
@@ -628,7 +628,7 @@
   "src/shaders/trace.frag.glsl": "726dc4cb0357c99a"
  },
  "classic/sand_cover_shatter": {
-  "manifest.json": "3500106e6cd2a17b",
+  "manifest.json": "1294eda62be3ba62",
   "shaders/composite.gl430.frag": "53eea1d2bde5db91",
   "shaders/composite.gl430.vert": "9c8eb0b7ef09e07b",
   "shaders/composite.gles300.frag": "baa0ad6190926669",
@@ -690,7 +690,7 @@
   "shaders/simulate.spirv.comp": "31c44e0ade6c977e",
   "shaders/simulate.wgsl.comp": "42c95b81513d0c82",
   "src/README.md": "dfc87331a75becd5",
-  "src/manifest.json": "3500106e6cd2a17b",
+  "src/manifest.json": "1294eda62be3ba62",
   "src/shaders/common.glsl": "0ec389781c0cd942",
   "src/shaders/composite.frag.glsl": "8835169be370ea23",
   "src/shaders/drift.comp.glsl": "69df9626d4474177",
