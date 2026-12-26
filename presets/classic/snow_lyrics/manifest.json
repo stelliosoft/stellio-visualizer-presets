@@ -1,0 +1,51 @@
+{
+  "format": "stvis/1",
+  "id": "snow_lyrics",
+  "name": "Snow Lyrics",
+  "author": "Stellio",
+  "version": "1.0.0",
+  "inputs": ["spectrum", "energy", "lyrics", "track_text", "cover", "palette"],
+  "optional_inputs": ["lyrics", "cover"],
+  "requires": ["compute"],
+  "assets": [
+    { "slot": 0, "path": "assets/noise.png", "wrap": "repeat", "filter": "linear" },
+    { "slot": 1, "path": "assets/frost.jpg", "wrap": "repeat", "filter": "linear" }
+  ],
+  "params": {
+    "ice": { "type": "choice", "default": 0, "options": ["Clear ice", "The cover's colour", "Another each song"], "label": "Sung words freeze to" },
+    "wind": { "type": "float", "default": 1.0, "min": 0.3, "max": 1.8, "label": "Wind" },
+    "snow": { "type": "float", "default": 1.0, "min": 0.0, "max": 1.6, "label": "Snowflakes" },
+    "next": { "type": "bool", "default": true, "label": "Show the next line" },
+    "way": { "type": "choice", "default": 0, "options": ["Another each song", "Quiet snowfall", "Side wind", "Blizzard", "Whirl", "Updraft"], "label": "The weather" }
+  },
+  "buffers": { "flakes": { "count": 3152, "stride": 32 } },
+  "targets": {
+    "state":  { "format": "rgba32f", "width": 12, "height": 1, "feedback": true, "filter": "nearest" },
+    "layout": { "format": "rgba32f", "width": 66, "height": 4, "feedback": true, "filter": "nearest" },
+    "covers": { "format": "rgba8", "width": 768, "height": 256, "feedback": true },
+    "ink":    { "format": "rgba16f", "scale": 0.5, "feedback": true },
+    "vel":    { "format": "rgba16f", "scale": 0.125 },
+    "pc":     { "format": "rgba16f", "scale": 0.125, "feedback": true },
+    "powder": { "format": "rgba16f", "scale": 0.22, "feedback": true },
+    "light":  { "format": "rgba16f", "scale": 0.022 },
+    "air":    { "format": "rgba8", "scale": 0.23 },
+    "glow":   { "format": "rgba16f", "scale": 0.05 }
+  },
+  "passes": [
+    { "id": "state",  "geometry": "fullscreen", "shader": "state",  "target": "state",  "reads": ["state:prev", "audio", "lyrics"] },
+    { "id": "layout", "geometry": "fullscreen", "shader": "layout", "target": "layout", "reads": ["state", "layout:prev", "lyrics", "track_text"] },
+    { "id": "covers", "geometry": "fullscreen", "shader": "covers", "target": "covers", "reads": ["covers:prev", "state", "cover"] },
+    { "id": "ink",    "geometry": "instanced_quad", "shader": "ink", "instances": 655, "target": "ink", "blend": "none", "reads": ["state", "layout", "ink:prev", "lyrics", "track_text", "asset:0"] },
+    { "id": "vel",    "geometry": "fullscreen", "shader": "vel",    "target": "vel",    "reads": ["pc:prev", "state", "asset:0"] },
+    { "id": "pc",     "geometry": "fullscreen", "shader": "project", "target": "pc",    "reads": ["pc:prev", "vel"] },
+    { "id": "powder", "geometry": "fullscreen", "shader": "powder", "target": "powder", "reads": ["powder:prev", "pc", "ink", "state", "asset:0", "audio", "cover"] },
+    { "id": "light",  "geometry": "fullscreen", "shader": "light",  "target": "light",  "reads": ["powder", "covers", "state", "ink"] },
+    { "id": "glow",   "geometry": "fullscreen", "shader": "glow",   "target": "glow",   "reads": ["light"] },
+    { "id": "flakes", "compute": "flakes", "threads": 3152, "buffers": ["flakes"], "reads": ["pc", "ink", "state"] },
+    { "id": "air",    "geometry": "fullscreen", "shader": "air",    "target": "air",    "reads": ["glow", "powder", "ink", "state", "asset:0"] },
+    { "id": "sheet",  "geometry": "instanced_quad", "shader": "sheet", "instances": 20, "blend": "none", "target": "screen", "reads": ["air"] },
+    { "id": "words",  "geometry": "instanced_quad", "shader": "words", "instances": 8, "blend": "none", "clear": false, "target": "screen", "reads": ["covers", "ink", "air", "powder", "asset:0", "asset:1"] },
+    { "id": "open",   "geometry": "instanced_quad", "shader": "open", "instances": 8, "blend": "none", "clear": false, "target": "screen", "reads": ["cover", "covers", "ink", "air", "powder", "asset:0", "asset:1"] },
+    { "id": "flake",  "geometry": "instanced_quad", "shader": "flake", "instance_buffer": "flakes", "blend": "additive", "clear": false, "target": "screen", "reads": ["glow"] }
+  ]
+}
