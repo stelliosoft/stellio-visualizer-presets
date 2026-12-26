@@ -43,8 +43,8 @@ void main() {
 
     snow *= play;
     // spindrift off the crest of the drift, thrown up by the bass
-    float edge = uv.y - crest(q.x, 0.0), lift = 0.010 + 0.055 * bass;
-    snow = max(snow, smoothstep(-0.02, 0.0, edge) * (1.0 - smoothstep(0.0, lift, edge)) * smoothstep(0.40, 0.75, n.g * 0.65 + m.g * 0.35 + 0.16 * bass) * (0.10 + 0.75 * bass) * (0.4 + 0.8 * big) * play);
+    float edge = uv.y - crest(q.x, 0.0), lift = 0.012 + 0.12 * bass * bass;
+    snow = max(snow, smoothstep(-0.02, 0.0, edge) * (1.0 - smoothstep(0.0, lift, edge)) * smoothstep(0.40, 0.75, n.g * 0.65 + m.g * 0.35 + 0.16 * bass) * (0.08 + 0.75 * bass) * (0.6 + 0.7 * big) * play);
 
     vec2 cov = v_song.xy, cq = v_cq;
     if (u_has_cover > 0.5 && inside(cq) > 0.0 && (cov.x > 0.001 && cov.x < 0.999 || cov.y < 0.999)) {

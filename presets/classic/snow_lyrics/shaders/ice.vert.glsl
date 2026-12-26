@@ -18,7 +18,7 @@ void main() {
         v_at = vec2(crest(q, 1.0), crest(q, 0.0));
         v_lie = vec2(crest(q + e, 1.0) - crest(q - e, 1.0), crest(q + e, 0.0) - crest(q - e, 0.0)) / (2.0 * e);
         v_uv = vec2(x, k.y * (max(v_at.x, v_at.y) + 0.03));
-        v_c = vec4(stvis_sample_target(u_vpass_2, vec2(x, 0.24)).rgb * 0.8 + vec3(0.10, 0.13, 0.16) * beat, -1.0);
+        v_c = vec4(stvis_sample_target(u_vpass_2, vec2(x, 0.24)).rgb * 0.8 + vec3(0.20, 0.26, 0.32) * beat, -1.0);
         gl_Position = vec4(v_uv * 2.0 - 1.0, 0.0, 1.0);
         return;
     }
@@ -38,12 +38,12 @@ void main() {
     vec2 out_ = vec2(stvis_sample_target(u_vpass_0, p - vec2(e.x, 0.0)).r - stvis_sample_target(u_vpass_0, p + vec2(e.x, 0.0)).r,
                      stvis_sample_target(u_vpass_0, p - vec2(0.0, e.y)).r - stvis_sample_target(u_vpass_0, p + vec2(0.0, e.y)).r);
     if (length(out_) < 0.45) return;
-    float r1 = hash(key + 51.0), r2 = hash(key + 77.0), turn = atan(out_.y, out_.x) + (r1 - 0.5) * 1.1, size = U * mix(0.09, 0.17, r2 * r2);
+    float r1 = hash(key + 51.0), r2 = hash(key + 77.0), turn = atan(out_.y, out_.x) + (r1 - 0.5) * 1.1, size = U * mix(0.09, 0.17, r2 * r2) * (1.0 + 0.25 * beat);
     vec2 up = vec2(cos(turn), sin(turn)), q = up * (k.y * 1.02 - 0.02) * size + vec2(up.y, -up.x) * a_quad_pos.x * 0.34 * size;
     v_uv = p + q / vec2(A, 1.0);
     v_at = (vec2(floor(hash(key + 9.0) * 2.0), floor(hash(key + 23.0) * 2.0)) + vec2(0.5 + 0.34 * a_quad_pos.x, 1.0 - k.y)) * 0.5;
     v_at.y = 1.0 - v_at.y;
     float kind = stvis_fetch(u_vpass_1, ivec2(7, 0)).x;
-    v_c = vec4(ice(stvis_fetch(u_vpass_1, ivec2(4, 0)).rgb, kind) * over * (0.85 + 0.5 * exp(-ink.g / 1.5) + 1.3 * beat), 1.1 * (1.0 - exp(-ink.g * 2.6)));
+    v_c = vec4(ice(stvis_fetch(u_vpass_1, ivec2(4, 0)).rgb, kind) * over * mix(0.35, 1.15, hash(key + 5.0)) * (0.85 + 0.5 * exp(-ink.g / 1.5) + 1.8 * beat), 1.1 * (1.0 - exp(-ink.g * 2.6)));
     gl_Position = vec4(v_uv * 2.0 - 1.0, 0.0, 1.0);
 }

@@ -50,7 +50,7 @@ void main() {
         float coming = u_has_lyrics > 0.5 ? 0.0 : u_lyric_next_words > 0.5 ? stvis_lyric_word(1, 0).start - u_track_pos : 99.0;
         float goal = u_has_cover * max(1.0 - u_is_playing, since < 1.9 || (since < 2.6 && coming > 1.0) ? 1.0 : 0.0);
         float c = goal > p.x ? min(p.x + dt / 0.9, goal) : max(p.x - dt / 1.3, goal);
-        float x = min(u_event_times.y / 1.5, 1.0);
+        float x = min(u_event_times.y / 1.35, 1.0);
         frag_color = vec4(c, x, since, 0.0);
     } else if (i == 7) {
         float n = t7.y + (track ? 1.0 : 0.0);

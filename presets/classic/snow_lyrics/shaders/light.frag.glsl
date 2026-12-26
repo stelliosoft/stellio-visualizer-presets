@@ -19,7 +19,7 @@ void main() {
         if (k.g >= 0.0 && k.g < 65.0 && abs(k.a) < 0.04) frost += k.r * (0.35 + 0.65 * exp(-k.g / 1.5)) / 8.0; // sung: ice that still shines
     }
     float over = words_over(cov.x);
-    c = (cold * 0.6 + 0.4) * lit * 3.2 * over + cold * frost * (3.2 + 4.0 * u_beat_impulse * u_beat_impulse) * over;
+    c = (cold * 0.6 + 0.4) * lit * 3.2 * over + cold * frost * (3.2 + 9.0 * u_beat_impulse * u_beat_impulse) * over;
     vec2 q = cover_uv(v_uv);
     vec4 art = stvis_sample_target(u_pass_0, vec2((clamp(q.x, 0.01, 0.99) + 2.0) / 3.0, clamp(q.y, 0.01, 0.99)));
     if (u_has_cover > 0.5) c += min(pow(art.rgb, vec3(2.2)) * 5.0, 1.0) * inside(q) * mix(0.07, 0.42, smoothstep(0.0, 0.1, thaw(q, 0.5, cov.x, vec2(0.5))) * step(0.001, cov.x));

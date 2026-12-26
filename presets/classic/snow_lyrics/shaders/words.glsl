@@ -20,7 +20,7 @@ void main() {
     mediump vec3 c = air.rgb, behind = vec3(0.02, 0.035, 0.06);
     mediump vec4 far = u_has_cover > 0.5 ? square(cq, 2.0) : vec4(0.0);
     mediump float solid = far.a * inside(cq), letter = smoothstep(0.5 - w, 0.5 + w, ink.r) * words;
-    float swap = min(u_event_times.y / 1.5, 1.0);
+    float swap = min(u_event_times.y / 1.35, 1.0);
     mediump float loose = clamp((swap - 0.46) / 0.54, 0.0, 1.0);
     // the crystals, read only where some can show: at the rims, on the letters, on a cover that melts or changes
     mediump vec3 fern = vec3(0.5, 0.0, 0.5);
@@ -36,9 +36,9 @@ void main() {
         there = inside(cq);
         if (there > 0.0 && far.a < 0.97) there = square(cq, 0.0).a;
 #endif
-        mediump float rim = 1.0 - smoothstep(0.45, 0.97, solid), grown = smoothstep(0.0, 0.30, rim * 1.05 + fern.r * 0.75 - 0.72);
+        mediump float rim = 1.0 - smoothstep(0.45, 0.97, solid), grown = smoothstep(0.0, 0.30, rim * 0.85 + fern.r * 1.05 - 1.10);
         face += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) * 0.008; // against banding
-        face += (1.0 - face) * (vec3(0.36, 0.74, 1.0) * (grown * (0.06 + 1.1 * fern.g * fern.g) * (0.30 + 0.9 * rim)));
+        face += (1.0 - face) * (vec3(0.40, 0.80, 1.0) * (grown * (0.05 + 1.5 * fern.g * fern.g) * (0.30 + 0.9 * rim)));
         face += (1.0 - face) * air.rgb * 0.85;
 #if COVER
         float cov = v_now.x;
@@ -51,10 +51,10 @@ void main() {
         if (swap < 1.0) { // the old cover freezes over, cracks, and its shards drop off the new one
             mediump vec4 was = square(cq, 1.0);
             mediump vec2 rim = min(cq, 1.0 - cq);
-            mediump float grown = smoothstep(0.0, 0.16, swap * 3.4 - 0.15 - (1.0 - fern.r) * 0.75 - min(rim.x, rim.y) * 1.3), gone = 1.0 - smoothstep(0.0, 0.05, fern.b - loose * 1.15 + 0.10);
+            mediump float grown = smoothstep(0.0, 0.16, swap * 3.4 - 0.15 - (1.0 - fern.r) * 0.75 - min(rim.x, rim.y) * 1.3), gone = 1.0 - smoothstep(0.0, 0.12, fern.b - loose * 1.15 + 0.12);
             mediump float crack = (1.0 - smoothstep(0.02, 0.22, fern.b)) * smoothstep(0.36, 0.46, swap) * (1.0 - smoothstep(0.1, 0.7, loose));
-            mediump vec3 shard = mix(was.rgb / max(was.a, 0.004), vec3(0.10, 0.24, 0.42) + vec3(0.62, 0.82, 0.92) * fern.g + vec3(0.16, 0.24, 0.32) * fern.b, 0.88 * grown);
-            shard = shard + (1.0 - shard) * vec3(0.80, 0.95, 1.0) * max(crack, (1.0 - smoothstep(0.02, 0.14, abs(fern.b - loose * 1.15 + 0.06))) * smoothstep(0.0, 0.1, loose));
+            mediump vec3 shard = mix(was.rgb / max(was.a, 0.004), vec3(0.05, 0.20, 0.44) + vec3(0.70, 0.92, 1.0) * fern.g + vec3(0.16, 0.24, 0.32) * fern.b, 0.80 * grown);
+            shard = shard + (1.0 - shard) * vec3(0.80, 0.95, 1.0) * max(crack, 0.45 * (1.0 - smoothstep(0.05, 0.16, abs(fern.b - loose * 1.15 + 0.06))) * smoothstep(0.0, 0.1, loose));
             gone *= step(0.001, loose);
             art = mix(shard, art, gone);
             there = mix(was.a * inside(cq), there, gone);
@@ -64,7 +64,12 @@ void main() {
         face = mix(face, art, fr) + vec3(0.45, 0.80, 1.0) * (1.0 - smoothstep(0.0, 0.06, abs(open))) * (0.3 + 1.2 * fern.g) * step(cov, 0.997);
         face *= 1.0 - 0.82 * words * smoothstep(0.02, 0.45, air.a) * fr;
 #endif
-        c = mix(c, face, there);
+        // the frozen pane has no edge of its own: it is lost in the night, and only the frost shows where the cover is
+#if COVER
+        c = mix(c, face, there * mix(smoothstep(0.55, 1.0, solid) * 0.8, 1.0, max(fr, max(grown, step(swap, 0.999)))));
+#else
+        c = mix(c, face, there * max(smoothstep(0.55, 1.0, solid) * 0.8, grown));
+#endif
         // snow has settled on its upper edge
         if (cq.y > 0.45 && cq.x > 0.0 && cq.x < 1.0 && far.a > 0.02 && (far.a < 0.97 || cq.y > 0.86)) {
             mediump float x2 = 2.0 * cq.x - 1.0;
@@ -72,7 +77,7 @@ void main() {
             mediump float thick = 0.12 * smoothstep(0.5, 14.0, u_event_times.y) * (1.0 - x2 * x2 * x2 * x2) * (0.45 + 0.9 * n.r);
             mediump float over = 1.0 - shape(cq + vec2(0.0, thick * (0.16 + 0.62 * smoothstep(0.30, 0.80, n.g)))), on = shape(cq - vec2(0.0, thick * 0.42));
             // white on top, blue where it hangs over the edge
-            mediump float lay = 1.0 - 0.85 * smoothstep(0.50, 0.95, far.a * step(cq.y, 1.0));
+            mediump float lay = (1.0 - 0.85 * smoothstep(0.50, 0.95, far.a * step(cq.y, 1.0)));
             c = mix(c, mix(vec3(0.26, 0.44, 0.70), vec3(0.90, 0.97, 1.0), lay) * mix(1.0, 0.92, words), smoothstep(0.3, 0.7, over * on) * smoothstep(0.004, 0.02, thick));
         }
     }
