@@ -46,7 +46,7 @@ void main() {
         waiting(0, r, tall, sc, sh);
         float go = risen(stvis_lyric_word(0, 0).start - u_track_pos, i), up = stvis_param(3) > 0.5 ? smoothstep(0.25, 0.75, go) : 1.0;
         c = mix(sc, l.xy, up); h = mix(sh, l.zw, up); v_air.x = in_flakes(go);
-        v_dim = mix(0.42, 1.0, up);
+        v_dim = mix(0.62, 1.0, up);
         v_time.xyz = vec3(w.start, w.end, max(min(stvis_lyric_word(0, int(u_lyric_words) - 1).end + 1.2, nextStart - 0.46 - 0.03 * (u_lyric_words - 1.0 - float(i))), w.end + 0.06)); // the first words go first, none before it is sung
         if (u_lyric_timing < 1.5) { v_time.xy = mix(vec2(w.start), vec2(w.end), vec2(float(i), float(i) + 1.0) / u_lyric_words * 0.88); v_time.z = max(min(w.end + 1.2, nextStart - 0.46 - 0.03 * (u_lyric_words - 1.0 - float(i))), v_time.y + 0.06); }
     } else if (line == 1 && i < int(u_lyric_next_words)) {
@@ -60,7 +60,7 @@ void main() {
         float up = stvis_param(3) > 0.5 ? smoothstep(0.25, 0.75, go) : 1.0;
         c = mix(sc, l.xy, up); h = mix(sh, l.zw, up); v_air.x = in_flakes(go);
         v_time.xyz = vec3(1.0e6, 1.0e6 + 1.0, 1.0e6);
-        v_dim = (stvis_param(3) > 0.5 ? mix(0.42, 1.0, up) : smoothstep(0.3, 0.6, go)) * (1.0 - smoothstep(2.8, 3.6, left));
+        v_dim = (stvis_param(3) > 0.5 ? mix(0.62, 1.0, up) : smoothstep(0.3, 0.6, go)) * (1.0 - smoothstep(2.8, 3.6, left));
         if (v_dim < 0.01) h = vec2(0.0);
     } else if (id >= 128 && s8.y > 0.002) {
         r = stvis_track_text(id - 128);

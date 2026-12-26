@@ -6,7 +6,7 @@ flat out vec4 v_push;  // the push of the bass, the mids, the highs; how big the
 flat out vec4 v_song;  // how far the cover is free, the new one over the old, playing; the weather
 flat out vec4 v_peak;  // the bands' peaks
 flat out float v_clock; // seconds or so, standing while it is paused
-flat out vec4 v_from;  // `reveal_way`
+flat out vec2 v_from;  // `melt_from`
 
 vec4 S(int i) { return stvis_fetch(u_vpass_3, ivec2(i, 0)); }
 
@@ -17,6 +17,6 @@ void main() {
     v_song = vec4(S(6).xy, S(8).z, S(9).z);
     v_peak = vec4(S(0).z, S(1).z, S(2).z, S(3).z);
     v_clock = S(1).w * 2.2;
-    v_from = reveal_way(S(9).z);
+    v_from = melt_from();
     gl_Position = vec4(v_uv * 2.0 - 1.0, 0.0, 1.0);
 }

@@ -28,7 +28,7 @@ vec4 word_box() {
 // The part of the screen that can hold a word or the cover: left, bottom, right, top
 vec4 busy_box() {
     vec4 a = cover_box(), b = word_box();
-    return clamp(vec4(min(a.xy, b.xy) - 0.02, max(a.xy + a.zw * vec2(1.0, 1.06), b.xy + b.zw) + 0.02), 0.0, 1.0);
+    return clamp(vec4(min(a.xy, b.xy) - 0.02, max(a.xy + a.zw * vec2(1.0, 1.09), b.xy + b.zw) + 0.02), 0.0, 1.0);
 }
 
 // Light as the screen shows it
@@ -62,8 +62,8 @@ vec2 away(float way) {
 // The ice's own light: clear, or the cover's colour (never paler than a tint)
 mediump vec3 ice(mediump vec3 accent, mediump float kind) {
     mediump vec3 a = accent / max(max(accent.r, max(accent.g, accent.b)), 0.02);
-    return mix(vec3(0.50, 0.76, 1.0), clamp(mix(vec3(dot(a, vec3(0.333))), a, 1.2), 0.0, 1.0) * 0.85 + 0.15, kind);
+    return mix(vec3(0.42, 0.80, 1.0), clamp(mix(vec3(dot(a, vec3(0.333))), a, 1.2), 0.0, 1.0) * 0.85 + 0.15, kind);
 }
 
-// This song's place where the frost begins to melt (xy), and the way its cover comes out of the storm (zw)
-vec4 reveal_way(float way) { return vec4(vec2(0.5) + 0.35 * (vec2(hash(u_track_seed * 91.0), hash(u_track_seed * 57.0)) - 0.5), way > 2.5 && way < 3.5 ? vec2(sin(u_track_seed * 37.0), cos(u_track_seed * 37.0)) : away(way)); }
+// This song's place where the frost begins to melt
+vec2 melt_from() { return vec2(0.5) + 0.35 * (vec2(hash(u_track_seed * 91.0), hash(u_track_seed * 57.0)) - 0.5); }

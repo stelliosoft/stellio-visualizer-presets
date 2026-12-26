@@ -29,14 +29,15 @@ void main() {
         // no lighter than the words on it
         vec3 dim = t.rgb / max(seen, 0.02);
         dim *= dim;
-        t.rgb = shown(dim / (1.0 + 2.6 * dot(dim, vec3(0.2, 0.7, 0.1))) * 0.16 + 0.0035);
+        dim = mix(dim, vec3(0.26, 0.58, 1.25) * dot(dim, vec3(0.25, 0.6, 0.15)), 0.85); // seen through ice
+        t.rgb = shown(dim / (1.0 + 2.6 * dot(dim, vec3(0.2, 0.7, 0.1))) * 0.15 + vec3(0.0002, 0.0010, 0.0040));
         if (coming) t = mix(stvis_fetch(u_pass_0, at), t, 1.0 - exp(-clamp(u_dt, 0.001, 0.05) * 4.0));
     }
     if (fresh && at.x >= 256 && at.x < 512 && at.y == 0) t.a = stvis_fetch(u_pass_0, ivec2(at.x - 256, 1)).a; // row 0 there begins with the numbers below
-    // for `words`, which has no read left for the state: how far the cover is free, in two texels, its ice and its weather
-    if (at.y == 0 && at.x < 4) {
+    // for `words`, which has no read left for the state: how far the cover is free, in two texels, and its ice
+    if (at.y == 0 && at.x < 3) {
         float cov = stvis_fetch(u_pass_1, ivec2(6, 0)).x * 255.0;
-        t.a = at.x == 0 ? floor(cov) / 255.0 : at.x == 1 ? fract(cov) : at.x == 2 ? stvis_fetch(u_pass_1, ivec2(7, 0)).x : stvis_fetch(u_pass_1, ivec2(9, 0)).z / 5.0;
+        t.a = at.x == 0 ? floor(cov) / 255.0 : at.x == 1 ? fract(cov) : stvis_fetch(u_pass_1, ivec2(7, 0)).x;
     }
     frag_color = t;
 }

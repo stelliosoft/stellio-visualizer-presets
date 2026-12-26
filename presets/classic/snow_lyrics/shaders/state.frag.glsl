@@ -1,7 +1,7 @@
 // Memory between frames, a texel each:
 // 0..3  bass, low mids, mids, highs:  x push (quick up, slow down)  y long average  z peak (auto gain)  w travelled phase
 // 4     the song's accent colour, eased       5  x how big the song is now 0..1  y loudness  z its peak
-// 6     x how far the frost has melted off the cover 0..1   y the new cover coming out of the storm over the old one 0..1   z seconds since a new cover
+// 6     x how far the frost has melted off the cover 0..1   y the old cover freezing, then its ice off the new one 0..1   z seconds since a new cover
 // 7     x what this song's words freeze to: clear ice 0, the cover's colour 1   y tracks so far   z last u_event_times.y   w had a cover
 // 9     x seconds since the words changed   y their start, to see it   z this song's weather (`wind`)   w 1 they changed with the song
 // 8     x a line is being sung   y the title stands instead   z playing, eased   w seconds
@@ -48,9 +48,9 @@ void main() {
         // paused: the frost melts off the cover. A new song shows its cover for a moment, then it freezes over
         // for its first line
         float coming = u_has_lyrics > 0.5 ? 0.0 : u_lyric_next_words > 0.5 ? stvis_lyric_word(1, 0).start - u_track_pos : 99.0;
-        float goal = u_has_cover * max(1.0 - u_is_playing, since < 0.95 || (since < 1.7 && coming > 1.0) ? 1.0 : 0.0);
+        float goal = u_has_cover * max(1.0 - u_is_playing, since < 1.9 || (since < 2.6 && coming > 1.0) ? 1.0 : 0.0);
         float c = goal > p.x ? min(p.x + dt / 0.9, goal) : max(p.x - dt / 1.3, goal);
-        float x = min(u_event_times.y, 1.0);
+        float x = min(u_event_times.y / 1.5, 1.0);
         frag_color = vec4(c, x, since, 0.0);
     } else if (i == 7) {
         float n = t7.y + (track ? 1.0 : 0.0);
