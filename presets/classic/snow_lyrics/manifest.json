@@ -9,7 +9,7 @@
   "requires": ["compute"],
   "assets": [
     { "slot": 0, "path": "assets/noise.png", "wrap": "repeat", "filter": "linear" },
-    { "slot": 1, "path": "assets/frost.jpg", "wrap": "repeat", "filter": "linear" },
+    { "slot": 1, "path": "assets/frost.png", "wrap": "repeat", "filter": "linear" },
     { "slot": 2, "path": "assets/crystal.png", "wrap": "clamp", "filter": "linear" }
   ],
   "params": {
@@ -47,7 +47,7 @@
     { "id": "sheet",  "geometry": "instanced_quad", "shader": "sheet", "instances": 20, "blend": "none", "target": "screen", "reads": ["air"] },
     { "id": "words",  "geometry": "instanced_quad", "shader": "words", "instances": 8, "blend": "none", "clear": false, "target": "screen", "reads": ["covers", "ink", "air", "asset:0", "asset:1"] },
     { "id": "open",   "geometry": "instanced_quad", "shader": "open", "instances": 8, "blend": "none", "clear": false, "target": "screen", "reads": ["cover", "covers", "ink", "air", "asset:0", "asset:1"] },
-    { "id": "ice",    "geometry": "instanced_quad", "shader": "ice", "instances": 170, "blend": "premultiplied", "clear": false, "target": "screen", "reads": ["ink", "state", "glow", "asset:0", "asset:2"] },
+    { "id": "ice",    "geometry": "instanced_quad", "shader": "ice", "instances": 165, "blend": "premultiplied", "clear": false, "target": "screen", "reads": ["ink", "state", "glow", "asset:0", "asset:2"] },
     { "id": "flake",  "geometry": "instanced_quad", "shader": "flake", "instance_buffer": "flakes", "blend": "additive", "clear": false, "target": "screen", "reads": ["glow"] }
   ]
 }

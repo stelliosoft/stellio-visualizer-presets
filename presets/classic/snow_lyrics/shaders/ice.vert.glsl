@@ -1,4 +1,4 @@
-// The snow at the foot of the screen, in 48 upright strips, then the crystals: each has its root on the edge of a letter
+// The snow at the foot of the screen, in 32 upright strips: the lowest tier draws a fifth of the instances, so no more than those, then the crystals: each has its root on the edge of a letter
 // that has been sung and grows straight out of it
 layout(location=0) in vec2 a_quad_pos;
 #include "shaders/common.glsl"
@@ -13,8 +13,8 @@ void main() {
     vec2 k = a_quad_pos * 0.5 + 0.5;
     float A = aspect(), over = words_over(stvis_fetch(u_vpass_1, ivec2(6, 0)).x), beat = u_beat_impulse * u_beat_impulse;
     v_lie = vec2(0.0);
-    if (id < 48) {
-        float x = (float(id) + k.x) / 48.0, q = x * A, e = 0.03;
+    if (id < 32) {
+        float x = (float(id) + k.x) / 32.0, q = x * A, e = 0.03;
         v_at = vec2(crest(q, 1.0), crest(q, 0.0));
         v_lie = vec2(crest(q + e, 1.0) - crest(q - e, 1.0), crest(q + e, 0.0) - crest(q - e, 0.0)) / (2.0 * e);
         v_uv = vec2(x, k.y * (max(v_at.x, v_at.y) + 0.03));

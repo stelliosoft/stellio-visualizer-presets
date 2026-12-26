@@ -3,8 +3,8 @@
 // 4     the song's accent colour, eased       5  x how big the song is now 0..1  y loudness  z its peak
 // 6     x how far the frost has melted off the cover 0..1   y the old cover freezing, then its ice off the new one 0..1   z seconds since a new cover
 // 7     x what this song's words freeze to: clear ice 0, the cover's colour 1   y tracks so far   z last u_event_times.y   w had a cover
-// 9     x seconds since the words changed   y their start, to see it   z this song's weather (`wind`)   w 1 they changed with the song
-// 8     x a line is being sung   y the title stands instead   z playing, eased   w seconds
+// 9     x seconds since the words changed   y their start, to see it   z this song's weather (`wind`)   w 1 they changed with the song, 2 unseen
+// 8     x a line is being sung   y the title stands instead   z playing, eased   w where the song is, to see that it ran on unseen
 #include "shaders/common.glsl"
 in vec2 v_uv;
 out vec4 frag_color;
@@ -63,11 +63,13 @@ void main() {
         float title = !sung && next > 2.0 ? 1.0 : 0.0;
         frag_color = vec4(mix(p.x, sung ? 1.0 : 0.0, 1.0 - exp(-dt / 0.2)),
                           first ? title : clamp(p.y + dt * (title > 0.5 ? 0.9 : -2.5), 0.0, 1.0),
-                          mix(p.z, u_is_playing, 1.0 - exp(-dt / 0.25)), 0.0);
+                          mix(p.z, u_is_playing, 1.0 - exp(-dt / 0.25)), u_track_pos);
     } else if (i == 9) {
         float key = u_has_lyrics > 0.5 && u_lyric_words > 0.5 ? stvis_lyric_word(0, 0).start : -1.0;
         bool turn = !first && (track || abs(key - p.y) > 0.01);
         float n = t7.y + (track ? 1.0 : 0.0), way = stvis_param(4) < 0.5 ? mod(n, 5.0) : stvis_param(4) - 1.0;
-        frag_color = vec4(turn ? 0.0 : first ? 99.0 : min(p.x + dt, 99.0), key, way, turn ? (track ? 1.0 : 0.0) : p.w);
+        // back from the background, the words of a while ago are not there to be blown away
+        bool away_ = track ? u_event_times.y > 0.6 : u_event_times.z > 0.6 && abs(u_track_pos - stvis_fetch(u_pass_0, ivec2(8, 0)).w) > 0.6;
+        frag_color = vec4(turn ? 0.0 : first ? 99.0 : min(p.x + dt, 99.0), key, way, turn ? (away_ ? 2.0 : track ? 1.0 : 0.0) : p.w);
     } else frag_color = vec4(0.0);
 }

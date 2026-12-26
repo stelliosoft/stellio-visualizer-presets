@@ -30,7 +30,7 @@ void main() {
     if (id < 0) {
         v_tex = vec2(s9.x, s9.w); v_in = a_quad_pos; v_rect = vec4(0.0); v_dim = 1.0;
         v_time = vec4(0.0, 0.0, 0.0, 2.0);
-        gl_Position = s9.x < 1.0 ? vec4(a_quad_pos, 0.0, 1.0) : vec4(2.0, 2.0, 0.0, 1.0);
+        gl_Position = s9.x < 1.0 && s9.w < 1.5 ? vec4(a_quad_pos, 0.0, 1.0) : vec4(2.0, 2.0, 0.0, 1.0);
         return;
     }
     vec4 b = word_box(), s8 = stvis_fetch(u_vpass_0, ivec2(8, 0)), r = vec4(0.0);

@@ -22,9 +22,9 @@ void main() {
     mediump float solid = far.a * inside(cq), letter = smoothstep(0.5 - w, 0.5 + w, ink.r) * words;
     float swap = min(u_event_times.y / 1.35, 1.0);
     mediump float loose = clamp((swap - 0.46) / 0.54, 0.0, 1.0);
-    // the crystals, read only where some can show: at the rims, on the letters, on a cover that melts or changes
+    // the crystals, read only where some can show: on the letters, on a cover that melts or changes
     mediump vec3 fern = vec3(0.5, 0.0, 0.5);
-    if (solid > 0.02 && solid < 0.97 || letter > 0.0 || COVER > 0 && (v_now.x < 0.997 || swap < 1.0)) fern = stvis_sample_image(u_asset_1, q * 2.1 + u_track_seed * 3.0 + vec2(0.0, COVER > 0 ? loose * loose * 0.7 : 0.0)).rgb;
+    if (letter > 0.0 || COVER > 0 && (v_now.x < 0.997 || swap < 1.0)) fern = stvis_sample_image(u_asset_1, q * 2.1 + u_track_seed * 3.0 + vec2(0.0, COVER > 0 ? loose * loose * 0.7 : 0.0)).rgb;
 
     // the pane
     if (u_has_cover > 0.5) {
@@ -36,9 +36,7 @@ void main() {
         there = inside(cq);
         if (there > 0.0 && far.a < 0.97) there = square(cq, 0.0).a;
 #endif
-        mediump float rim = 1.0 - smoothstep(0.45, 0.97, solid), grown = smoothstep(0.0, 0.30, rim * 0.85 + fern.r * 1.05 - 1.10);
         face += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) * 0.008; // against banding
-        face += (1.0 - face) * (vec3(0.40, 0.80, 1.0) * (grown * (0.05 + 1.5 * fern.g * fern.g) * (0.30 + 0.9 * rim)));
         face += (1.0 - face) * air.rgb * 0.85;
 #if COVER
         float cov = v_now.x;
@@ -64,11 +62,11 @@ void main() {
         face = mix(face, art, fr) + vec3(0.45, 0.80, 1.0) * (1.0 - smoothstep(0.0, 0.06, abs(open))) * (0.3 + 1.2 * fern.g) * step(cov, 0.997);
         face *= 1.0 - 0.82 * words * smoothstep(0.02, 0.45, air.a) * fr;
 #endif
-        // the frozen pane has no edge of its own: it is lost in the night, and only the frost shows where the cover is
+        // the frozen pane has no edge of its own: it is lost in the night
 #if COVER
-        c = mix(c, face, there * mix(smoothstep(0.55, 1.0, solid) * 0.8, 1.0, max(fr, max(grown, step(swap, 0.999)))));
+        c = mix(c, face, there * mix(smoothstep(0.55, 1.0, solid) * 0.8, 1.0, max(fr, step(swap, 0.999))));
 #else
-        c = mix(c, face, there * max(smoothstep(0.55, 1.0, solid) * 0.8, grown));
+        c = mix(c, face, there * smoothstep(0.55, 1.0, solid) * 0.8);
 #endif
         // snow has settled on its upper edge
         if (cq.y > 0.45 && cq.x > 0.0 && cq.x < 1.0 && far.a > 0.02 && (far.a < 0.97 || cq.y > 0.86)) {
@@ -76,9 +74,12 @@ void main() {
             mediump vec3 n = stvis_sample_image(u_asset_0, vec2(cq.x * 0.42 + u_track_seed * 5.0, 0.37)).rgb;
             mediump float thick = 0.12 * smoothstep(0.5, 14.0, u_event_times.y) * (1.0 - x2 * x2 * x2 * x2) * (0.45 + 0.9 * n.r);
             mediump float over = 1.0 - shape(cq + vec2(0.0, thick * (0.16 + 0.62 * smoothstep(0.30, 0.80, n.g)))), on = shape(cq - vec2(0.0, thick * 0.42));
-            // white on top, blue where it hangs over the edge
-            mediump float lay = (1.0 - 0.85 * smoothstep(0.50, 0.95, far.a * step(cq.y, 1.0)));
-            c = mix(c, mix(vec3(0.26, 0.44, 0.70), vec3(0.90, 0.97, 1.0), lay) * mix(1.0, 0.92, words), smoothstep(0.3, 0.7, over * on) * smoothstep(0.004, 0.02, thick));
+            // white on top; it sags over the edge, lower here than there, and thins out into blue icicles
+            mediump float sag = 0.14 + 0.09 * sin(cq.x * 15.0 + u_track_seed * 40.0) + 0.05 * sin(cq.x * 37.0), hang = 0.0;
+            mediump float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            for (int i = 0; i < 5; i++) hang += 0.2 * shape(cq + vec2(0.0, thick * (sag + 0.065 * (float(i) + grain))));
+            mediump float lay = 1.0 - 0.95 * hang;
+            c = mix(c, mix(vec3(0.26, 0.44, 0.70), vec3(0.90, 0.97, 1.0), lay) * mix(1.0, 0.92, words), smoothstep(0.3, 0.7, over * on) * (1.0 - 0.7 * hang) * smoothstep(0.004, 0.02, thick));
         }
     }
 
