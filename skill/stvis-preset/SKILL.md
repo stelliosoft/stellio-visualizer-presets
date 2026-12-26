@@ -95,7 +95,7 @@ Read `"lyrics"` in the pass. `u_lyric_timing` says what the song has: 2 each wor
 
 | file | what |
 |---|---|
-| `references/manifest.md` | every manifest field, limits, targets, params (sliders), passes |
+| `references/manifest.md` | every manifest field, limits, targets, params (sliders, switches, choices, colors), passes |
 | `references/inputs.md` | every uniform, texture, audio timing, coordinates |
 | `references/drawing.md` | instanced quads, meshes, compute particles, all shader helpers |
 | `references/wasm.md` | C code, only for the ideas named under *Shaders or C* |

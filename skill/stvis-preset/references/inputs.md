@@ -42,7 +42,7 @@ Exact size: **432 bytes** (`27 × vec4`, `SG_UNIFORMLAYOUT_STD140`). Bound as `s
 | 13 | `208..223` | `u_palette_bg` | `vec4` | The skin's ground, not the cover's: `#0A0A12` on a dark skin, `#F4F4F8` on a light one (linear RGB; `a` 1.0 on a dark skin, 0.0 on a light one) |
 | 14 | `224..239` | `u_asset_aspect` | `vec4` | Aspect ratios (`w / h`) of `u_asset_0..3` |
 | 15..18 | `240..303` | `stvis_mod(0..15)` | `float` | Modulators, or `uniforms[0..15]` of `update.c` |
-| 19..22 | `304..367` | `stvis_param(0..15)` | `float` | The `params` of `manifest.json` in their order; a colour takes three |
+| 19..22 | `304..367` | `stvis_param(0..15)` | `float` | The `params` of `manifest.json` in their order; a colour takes three (`r`, `g`, `b`, sRGB: not linear as `u_palette_*`) |
 | 23 | `368..371` | `u_beat_ahead` | `float` | Seconds until the next beat: until `u_beat_impulse` next jumps to `1.0` when the look-ahead rows hold that beat (`<= 0.15`, a whole row, `1/120 s`, at a time); past them, until the beat grid expects the next kick (up to one period); `-1.0` when there is none: the grid has let go |
 | 23 | `372..375` | `u_beat_confidence` | `float` | How sure that beat is: `1.0` when the look-ahead holds it (it fires); for one the grid expects, the grid's lock `0.3..1.0` (how periodic the onsets are: a steady four-on-the-floor `~0.8`, noise never locks); `0.0` when none |
 | 23 | `376..379` | `u_reduce_motion` | `float` | `1.0` when the OS asks for reduced motion (Android: animations off; iOS: Reduce Motion; Mac and the Studio: `prefers-reduced-motion`), else `0.0`. The engine already holds the frame's full-screen mean luminance to at most 3 flashes a second then; a preset may also calm its motion. |

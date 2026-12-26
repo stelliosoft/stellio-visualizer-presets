@@ -111,8 +111,16 @@ Declare interactive controls that Stellio automatically renders in the preset cu
 | `"float"` | `1` | `{ "type": "float", "default": 1.0, "min": 0.0, "max": 2.0, "label": "Bloom" }` | Continuous float in `[min, max]` |
 | `"int"` | `1` | `{ "type": "int", "default": 3, "min": 1, "max": 5, "label": "Sparks" }` | Integer stored as float |
 | `"bool"` | `1` | `{ "type": "bool", "default": true, "label": "Studio grid" }` | `1.0` (true) or `0.0` (false) |
-| `"color"` | `3` (RGB) | `{ "type": "color", "default": "#B1A8F6", "label": "Wave color" }` | 3 sequential floats: `r`, `g`, `b` in `[0, 1]` |
+| `"color"` | `3` (RGB) | `{ "type": "color", "default": "#B1A8F6", "label": "Wave color" }` | 3 sequential floats: `r`, `g`, `b` in `[0, 1]`, sRGB as the hex is written |
 | `"choice"` | `1` | `{ "type": "choice", "default": 0, "options": ["Rings", "Grid"], "label": "Style" }` | 0-based option index as float |
+
+A `color` setting:
+
+- In the app its row is the label and a circle filled with the colour picked; a tap opens Stellio's own color picker (Stellio 7.10.0 to 7.11.1 show a strip of ready colors instead). The Studio shows the browser's color input.
+- `default` is `"#RRGGBB"`, no alpha and no short form; left out, it is white. Anything else is an error in the Studio and `stvis-pack`; an app shows it white, but Stellio up to 7.11.1 refuses the whole preset over a wrong text (such as `"#FFF"`).
+- The three floats are the hex's own channels (`/ 255`, sRGB). `u_palette_*` is linear: before mixing with it, or in a linear pass, `pow(c, vec3(2.2))`.
+- The same floats reach `update.c` as `ctx->params[i..i+2]`, live while the preset plays.
+- The colour picked is saved per preset `id` and setting key, and Reset takes it back to `default`. A new `default` shows only to those who picked nothing; a renamed key starts at its default. A shared or exported `.stvis` carries the defaults, not the picks; the Studio's Save writes its picks in as the defaults.
 
 ### `modulators` Entries
 
