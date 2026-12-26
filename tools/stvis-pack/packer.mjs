@@ -163,6 +163,11 @@ export function validateManifest(m, files) {
       fail(S, `Invalid wasm path '${wpath}': a .wasm file outside src/, shaders/ and assets/`);
     }
   }
+  for (const [key, p] of Object.entries(m.params ?? {})) {
+    if (p?.type === 'color' && p.default !== undefined && !/^#[0-9A-Fa-f]{6}$/.test(p.default)) {
+      fail(S, `Param '${key}': a color's default must be "#RRGGBB"`);
+    }
+  }
   const assets = m.assets ?? [];
   if (assets.length > 4) fail(S, 'Maximum 4 assets allowed');
   const seenSlots = new Set();
