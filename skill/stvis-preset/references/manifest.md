@@ -65,7 +65,7 @@ A `.stvis` file is a standard ZIP archive (store or deflate). Shader files are n
 | `name` | `string` | Yes | Display name shown in Stellio's preset picker. |
 | `author` | `string` | Yes | Creator name or handle. |
 | `version` | `string` | Yes | SemVer string (e.g. `"1.0.0"`). |
-| `inputs` | `string[]` | Yes | Informational list of host inputs used: `"spectrum"`, `"waveform"`, `"energy"`, `"history:<sec>s"`, `"lookahead:<sec>s"`, `"cover"`, `"lyrics"`, `"track_text"`. The host always uploads the whole audio texture. |
+| `inputs` | `string[]` | Yes | Informational list of host inputs used: `"spectrum"`, `"waveform"`, `"energy"`, `"palette"`, `"history:<sec>s"`, `"lookahead:<sec>s"`, `"cover"`, `"lyrics"`, `"track_text"`. The host always uploads the whole audio texture. |
 | `optional_inputs` | `string[]` | No | Informational (`"beats"`, `"lyrics"`, `"cover"`). A missing cover or lyric binds a 1×1 black texture and `u_has_* = 0.0`. |
 | `transparent` | `bool` | No | Default `false`. `true`: made to lie over the player. Over it `u_overlay` is `1.0`, the screen starts empty and the final pass writes premultiplied RGBA; elsewhere `u_overlay` is `0.0` and the preset draws its own ground. Without it the player makes the dark parts of the picture see-through. |
 | `blend` | `object` | No | The player's Blend settings this preset brings while it shows, see *`blend`*. |
@@ -114,13 +114,50 @@ Declare interactive controls that Stellio automatically renders in the preset cu
 | `"color"` | `3` (RGB) | `{ "type": "color", "default": "#B1A8F6", "label": "Wave color" }` | 3 sequential floats: `r`, `g`, `b` in `[0, 1]`, sRGB as the hex is written |
 | `"choice"` | `1` | `{ "type": "choice", "default": 0, "options": ["Rings", "Grid"], "label": "Style" }` | 0-based option index as float |
 
-A `color` setting:
+#### Let people pick a colour
 
-- In the app its row is the label and a circle filled with the colour picked; a tap opens Stellio's own color picker (Stellio 7.10.0 to 7.11.1 show a strip of ready colors instead). The Studio shows the browser's color input.
-- `default` is `"#RRGGBB"`, no alpha and no short form; left out, it is white. Anything else is an error in the Studio and `stvis-pack`; an app shows it white, but Stellio up to 7.11.1 refuses the whole preset over a wrong text (such as `"#FFF"`).
-- The three floats are the hex's own channels (`/ 255`, sRGB). `u_palette_*` is linear: before mixing with it, or in a linear pass, `pow(c, vec3(2.2))`.
-- The same floats reach `update.c` as `ctx->params[i..i+2]`, live while the preset plays.
-- The colour picked is saved per preset `id` and setting key, and Reset takes it back to `default`. A new `default` shows only to those who picked nothing; a renamed key starts at its default. A shared or exported `.stvis` carries the defaults, not the picks; the Studio's Save writes its picks in as the defaults.
+`examples/colors` is this recipe as a whole preset. One slider, then two colours:
+
+```json
+"params": {
+  "size":   { "type": "float", "default": 1.0, "min": 0.5, "max": 1.5, "label": "Size" },
+  "orb":    { "type": "color", "default": "#FFB45C", "label": "Orb color" },
+  "ground": { "type": "color", "default": "#2A1B4D", "label": "Background color" }
+}
+```
+
+Slots follow the order of `params`, and a colour takes three of the 16. Count from 0, adding 3 for each colour above and 1 for anything else:
+
+| setting | slots | in the shader |
+|---|---|---|
+| `size` | 0 | `stvis_param(0)` |
+| `orb` | 1, 2, 3 | `param_color(1)` |
+| `ground` | 4, 5, 6 | `param_color(4)` |
+
+A setting added, removed or moved above a colour shifts its slots: nothing warns, the colour is just wrong. Add new ones at the end.
+
+```glsl
+// Above main(): the colour setting whose first slot is i, in linear light
+vec3 param_color(int i) {
+    return pow(vec3(stvis_param(i), stvis_param(i + 1), stvis_param(i + 2)), vec3(2.2));
+}
+
+// In main()
+vec3 orb = param_color(1);
+vec3 ground = param_color(4);
+vec3 c = mix(ground, orb, 1.0 - smoothstep(0.30, 0.31, length(v_uv - 0.5)));
+frag_color = vec4(pow(c, vec3(1.0 / 2.2)), 1.0); // back to sRGB, once, in the last pass
+```
+
+- The floats are the hex's own channels (`/ 255`, sRGB); `u_palette_*` is linear already. Linear colours mix and add with it as they are.
+- Where the picked colour must show exactly, `mix` towards it; `1.0 - exp(-c)` or light added on top changes it.
+- Any colour can be picked: look at yours in black and in white, each way round: `npx stvis-pack preview my_preset --fast --set 'orb=#000000' --set 'ground=#ffffff'` (`--set` takes a switch as `0` or `1`). In the Studio its color inputs change it live.
+- `update.c` has the same floats, sRGB too, in `ctx->params[i]` to `[i + 2]`.
+
+What the person sees: a row with the label and a circle filled with the colour; a tap opens Stellio's own color picker, and the preset is drawn in the new colour. The pick is saved per preset `id` and setting key; **Reset** brings `default` back. Stellio 7.10.0 to 7.11.1 show a strip of ready colors in place of the circle and the picker; the preset itself draws the same. The Studio shows the browser's color input.
+
+- `default` is `"#RRGGBB"`: no alpha, no short form. Left out, it is white. Anything else is `E_MANIFEST_SCHEMA` in `stvis-pack` and the Studio; a file that got past them shows white in the app, and Stellio up to 7.11.1 refuses the whole preset over a wrong text (such as `"#FFF"`).
+- A new `default` shows only to those who picked nothing; a renamed key starts at its default. A shared or exported `.stvis` carries the defaults, not the picks; the Studio's Save writes its picks in as the defaults.
 
 ### `modulators` Entries
 

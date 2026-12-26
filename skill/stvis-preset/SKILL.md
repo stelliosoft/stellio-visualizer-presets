@@ -17,6 +17,7 @@ npx stvis-pack preview my_preset --fast # packs and looks: a draft, about 2 s
 
 - `examples/glow`: a full background: state kept between frames, each part of the spectrum its own light. Three short passes, start here.
 - `examples/states`: the cover in 9,216 pieces, whole when paused, flying while playing, a burst on a new track: every state eased into the next.
+- `examples/colors`: two colours the person picks in the app, in one pass.
 - `examples/vine`: only when you need C: a vine that grows a step a frame and a leaf a hit (`update.c`, a mesh, instances).
 - `examples/sparks`: light things above the player: a transparent screen, instanced particles.
 - Bigger ones to learn from: our presets in the [repo](https://github.com/stelliosoft/stellio-visualizer-presets), each named in [PRESETS.md](https://github.com/stelliosoft/stellio-visualizer-presets/blob/main/PRESETS.md) with what its source teaches (compute particles, lyrics, the cover in pieces, the waveform...). Pick the one closest to the ask and read its folder.
@@ -50,6 +51,10 @@ You can write files, not build or look: tell the person so, keep the idea simple
 ## States
 
 Playing, paused, a new track, a cover or none, lyrics or none: a preset that looks different in each is worth more than one that only shakes. Keep one weight per state in the state target and move it towards its goal, `w += (goal - w) * (1.0 - exp(-u_dt / 0.4))`, with the goal from `u_is_playing`, `u_has_cover`, `u_has_lyrics`; then mix places, sizes and colours by the weights and nothing ever jumps. The states combine: words that burn while they are sung, the cover alone when paused, the accent colour on the next track. `u_track_seed` gives each song its own look, the same every time it plays. `u_event_times` counts the seconds since the last play or pause, track change, seek: start a burst or a wave from it. Particles can take their places from the screen, from the player's cover (`u_cover_rect`) or from any picture: give each a cell of it and hide those over empty cells.
+
+## Settings: a colour the person picks, sliders, switches
+
+"Let me choose the colour" is a `params` entry of type `color`, never a slider for the hue: the app draws a row with a circle of the colour, a tap opens its colour picker. **Before the first one read `references/manifest.md`, *Let people pick a colour*:** the entry, the shader lines to copy, a second colour. What goes wrong without it: a colour takes three `stvis_param` slots and moves every setting after it, and its floats are sRGB, not linear. Sliders, switches and choices: the same file, *`params` entries*.
 
 ## Lyrics
 
