@@ -187,6 +187,17 @@ test("'blend' takes the player's Blend settings only, each of its type", async (
   }
 });
 
+test("a color setting's default is #RRGGBB or absent", async () => {
+  const m = JSON.parse(fs.readFileSync(path.join(fixture, 'manifest.json'), 'utf8'));
+  const files = readTree(fixture);
+  const tint = (color) => ({ ...m, params: { tint: { type: 'color', ...color } } });
+  validateManifest(tint({ default: '#40c0FF' }), files);
+  validateManifest(tint({}), files);
+  for (const bad of ['#FFF', '40C0FF', '#40C0FF80', '#40C0GG', null, 5]) {
+    assert.throws(() => validateManifest(tint({ default: bad }), files), { code: 'E_MANIFEST_SCHEMA' }, String(bad));
+  }
+});
+
 test('a WebP asset is refused, naming the asset and what to use', async () => {
   const m = JSON.parse(fs.readFileSync(path.join(fixture, 'manifest.json'), 'utf8'));
   m.assets = [{ slot: 0, path: 'assets/cockpit.webp' }];

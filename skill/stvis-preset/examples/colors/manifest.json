@@ -1,0 +1,21 @@
+{
+  "format": "stvis/1",
+  "id": "colors",
+  "name": "Two Colors",
+  "author": "Stellio",
+  "version": "1.0.0",
+  "inputs": ["spectrum"],
+  "params": {
+    "size": { "type": "float", "default": 1.0, "min": 0.5, "max": 1.5, "label": "Size" },
+    "orb": { "type": "color", "default": "#FFB45C", "label": "Orb color" },
+    "ground": { "type": "color", "default": "#2A1B4D", "label": "Background color" }
+  },
+  "modulators": {
+    "bass": { "source": "bass", "attack": 0.08, "release": 0.4 },
+    "highs": { "source": "treble", "attack": 0.03, "release": 0.25 },
+    "drift": { "integrate": "energy", "speed": 0.4, "base": 0.0 }
+  },
+  "passes": [
+    { "id": "main", "geometry": "fullscreen", "shader": "main", "target": "screen", "reads": [] }
+  ]
+}
