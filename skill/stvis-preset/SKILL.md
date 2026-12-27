@@ -54,7 +54,7 @@ Playing, paused, a new track, a cover or none, lyrics or none: a preset that loo
 
 ## Settings: a colour the person picks, sliders, switches
 
-"Let me choose the colour" is a `params` entry of type `color`, never a slider for the hue: the app draws a row with a circle of the colour, a tap opens its colour picker. **Before the first one read `references/manifest.md`, *Let people pick a colour*:** the entry, the shader lines to copy, a second colour. What goes wrong without it: a colour takes three `stvis_param` slots and moves every setting after it, and its floats are sRGB, not linear. Sliders, switches and choices: the same file, *`params` entries*.
+"Let me choose the colour" is a `params` entry of type `color`, never a slider for the hue: the app draws a row with a circle of the colour, a tap opens its colour picker (Stellio newer than 7.11.2; 7.10.0 to 7.11.2 show a hex field and ready colours). **Before the first one read `references/manifest.md`, *Let people pick a colour*:** the entry, the shader lines to copy, a second colour. What goes wrong without it: a colour takes three `stvis_param` slots and moves every setting after it, and its floats are sRGB, not linear. Sliders, switches and choices: the same file, *`params` entries*.
 
 ## Lyrics
 

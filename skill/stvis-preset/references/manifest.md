@@ -154,9 +154,11 @@ frag_color = vec4(pow(c, vec3(1.0 / 2.2)), 1.0); // back to sRGB, once, in the l
 - Any colour can be picked: look at yours in black and in white, each way round: `npx stvis-pack preview my_preset --fast --set 'orb=#000000' --set 'ground=#ffffff'` (`--set` takes a switch as `0` or `1`). In the Studio its color inputs change it live.
 - `update.c` has the same floats, sRGB too, in `ctx->params[i]` to `[i + 2]`.
 
-What the person sees: a row with the label and a circle filled with the colour; a tap opens Stellio's own color picker, and the preset is drawn in the new colour. The pick is saved per preset `id` and setting key; **Reset** brings `default` back. Stellio 7.10.0 to 7.11.1 show a strip of ready colors in place of the circle and the picker; the preset itself draws the same. The Studio shows the browser's color input.
+**Which app version:** a `color` setting works from Stellio 7.10.0. The circle in the row and the app's color picker need a Stellio newer than 7.11.2; 7.10.0 to 7.11.2 show a hex field and a strip of ready colors instead, and the preset itself draws the same.
 
-- `default` is `"#RRGGBB"`: no alpha, no short form. Left out, it is white. Anything else is `E_MANIFEST_SCHEMA` in `stvis-pack` and the Studio; a file that got past them shows white in the app, and Stellio up to 7.11.1 refuses the whole preset over a wrong text (such as `"#FFF"`).
+What the person sees: a row with the label and a circle filled with the colour; a tap opens Stellio's own color picker, and the preset is drawn in the new colour. The pick is saved per preset `id` and setting key; **Reset** brings `default` back. The Studio shows the browser's color input.
+
+- `default` is `"#RRGGBB"`: no alpha, no short form. Left out, it is white. Anything else is `E_MANIFEST_SCHEMA` in `stvis-pack` and the Studio; a file that got past them shows white in the app, and Stellio up to 7.11.2 refuses the whole preset over a wrong text (such as `"#FFF"`).
 - A new `default` shows only to those who picked nothing; a renamed key starts at its default. A shared or exported `.stvis` carries the defaults, not the picks; the Studio's Save writes its picks in as the defaults.
 
 ### `modulators` Entries
