@@ -145,7 +145,7 @@ Android, iOS, macOS and the Browser Studio run the same analysis on raw PCM, onc
 ### Coordinate, UV & Depth Conventions
 
 - **Screen & Texture UVs:** `(0.0, 0.0)` is **bottom-left** and `(1.0, 1.0)` is **top-right** in all authored GLSL shaders (matching Shadertoy / OpenGL).
-- **Offscreen FBO Sampling:** Always sample `u_pass_0..3` through `stvis_sample_target(u_pass_0, uv)`; it flips `uv.y` on Metal, WebGPU and Vulkan (top-left FBO origin) and leaves GL/GLES bottom-left.
+- **Offscreen FBO Sampling:** Always sample `u_pass_0..3` through `stvis_sample_target(u_pass_0, uv)`; it flips `uv.y` on Metal, WebGPU, DirectX and Vulkan (top-left FBO origin) and leaves GL/GLES bottom-left.
 - **Exact texels:** `stvis_fetch(tex, ivec2)` and `stvis_target_size(tex)`; row 0 is the row a fragment at `gl_FragCoord.y = 0.5` wrote, on every backend. What you will read by texel, write by `gl_FragCoord`: from `v_uv` it comes out upright only on OpenGL ES (most Android phones). A picture's `uv` is the other way round: from `v_uv`, never `gl_FragCoord` (upside down on iPhones).
 - **Image Textures (`u_cover_tex`, `u_lyrics_tex`, `u_track_text_tex`, `u_asset_0..3`):** Uploaded row-0 = top, sampled via `stvis_sample_image(tex, uv)` so `uv = (0, 0)` is bottom-left on all backends.
-- **Clip-Space Depth:** Authored GLSL vertex shaders output OpenGL clip-space `z ∈ [-w, +w]`. `sokol-shdc` converts to `[0, 1]` for Metal, WebGPU and Vulkan.
+- **Clip-Space Depth:** Authored GLSL vertex shaders output OpenGL clip-space `z ∈ [-w, +w]`. `sokol-shdc` converts to `[0, 1]` for Metal, WebGPU, DirectX and Vulkan.

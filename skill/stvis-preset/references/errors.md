@@ -41,6 +41,7 @@ Fixed-size targets are not scaled. User modes: **High**, **Balanced**, **Battery
 | `E_FORMAT_VERSION` | Unsupported `"format"` major version (expected `"stvis/1"`). |
 | `E_MANIFEST_SCHEMA` | Invalid JSON, missing required key, cycle in pass DAG, unknown `requires`, blend into `rgba32f`, or exceeded slot/pass count. |
 | `E_GPU_UNSUPPORTED` | The GPU lacks a feature the preset needs (compute, `rgba32f` targets). No fallback. |
+| `E_NO_HLSL` | Windows: the pack was built before `stvis-pack` wrote HLSL. Pack it again. |
 | `E_SHADER_COMPILE` | GLSL/MSL/WGSL compile or link error (includes pass id and backend). |
 | `E_BUDGET_VRAM` | Archive size, asset dimension, fixed target size, or total GPU memory exceeded device limit. |
 | `E_BUDGET_GPU` | Reserved: an overloaded preset is paced at the Minimal floor, not stopped. |

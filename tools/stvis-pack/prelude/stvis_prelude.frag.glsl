@@ -35,9 +35,9 @@ layout(binding=13) uniform sampler   u_text_data_smp;
 
 // @stvis_common
 
-// Offscreen FBO sampling: normalizes the Metal, WebGPU and Vulkan (STVIS_SPIRV, stvis-pack defines it) top-left origin vs GL/GLES3 bottom-left origin.
+// Offscreen FBO sampling: normalizes the Metal, WebGPU, DirectX and Vulkan (STVIS_SPIRV, stvis-pack defines it) top-left origin vs GL/GLES3 bottom-left origin.
 vec4 _stvis_sample_target(texture2D t, sampler s, vec2 uv) {
-#if defined(SOKOL_MSL) || defined(SOKOL_METAL) || defined(SOKOL_WGSL) || defined(STVIS_SPIRV)
+#if defined(SOKOL_MSL) || defined(SOKOL_METAL) || defined(SOKOL_WGSL) || defined(SOKOL_HLSL) || defined(STVIS_SPIRV)
     uv.y = 1.0 - uv.y;
 #endif
     return textureLod(sampler2D(t, s), uv, 0.0);

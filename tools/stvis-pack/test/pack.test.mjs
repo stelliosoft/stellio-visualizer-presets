@@ -105,6 +105,26 @@ test('a GLSL error maps to the shader file and line', async () => {
   assert.match(d.message, /undefined_thing/);
 });
 
+test('a compute shader HLSL alone refuses packs without it, with a warning', async () => {
+  const f = 'shaders/simulate.comp.glsl';
+  const files = readTree(path.join(presetsDir, 'particles', 'pulse_nebula'));
+  files[f] = insertLine(files[f], mainBodyLine(files[f]), '    if (gl_NumWorkGroups.x == 99999u) return;');
+  const { stage, warnings } = await packer.pack(files);
+  assert.ok(stage['shaders/simulate.msl.comp']);
+  assert.equal(stage['shaders/simulate.hlsl.comp'], undefined);
+  assert.deepEqual(warnings.map(w => w.code), ['W_NO_HLSL']);
+});
+
+test('a preset HLSL alone takes past the 256 files of a shared pack packs without it', async () => {
+  const files = readTree(fixture);
+  const plain = Object.keys((await packer.pack(files)).stage).length;
+  for (let i = 0; i < 257 - plain; i++) files[`note${i}.md`] = enc.encode('x');
+  const { stage, warnings } = await packer.pack(files);
+  assert.equal(Object.keys(stage).length, 255);
+  assert.equal(Object.keys(stage).filter(p => p.includes('.hlsl.')).length, 0);
+  assert.deepEqual(warnings.map(w => w.code), ['W_NO_HLSL']);
+});
+
 test('a C error maps to update.c line and column', async () => {
   const files = readTree(fixture);
   const e = await errorOf({ 'update.c': insertLine(files['update.c'], 8, 'int broken = missing_symbol + ;') });

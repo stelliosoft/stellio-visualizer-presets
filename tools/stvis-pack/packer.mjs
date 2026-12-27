@@ -4,9 +4,9 @@
 // same bytes in a browser and in Node.
 import { unzipSync, zipSync } from './fflate.mjs';
 
-const RENDER_LANGS = [['glsl300es', 'gles300'], ['metal_macos', 'msl'], ['glsl430', 'gl430'], ['wgsl', 'wgsl']];
-const COMPUTE_LANGS = [['glsl310es', 'gles310'], ['metal_macos', 'msl'], ['glsl430', 'gl430'], ['wgsl', 'wgsl']];
-const SHDC_SUFFIX = { glsl300es: '.glsl', glsl310es: '.glsl', glsl430: '.glsl', metal_macos: '.metal', wgsl: '.wgsl', spirv_vk: '' };
+const RENDER_LANGS = [['glsl300es', 'gles300'], ['metal_macos', 'msl'], ['glsl430', 'gl430'], ['wgsl', 'wgsl'], ['hlsl5', 'hlsl']];
+const COMPUTE_LANGS = [['glsl310es', 'gles310'], ['metal_macos', 'msl'], ['glsl430', 'gl430'], ['wgsl', 'wgsl'], ['hlsl5', 'hlsl']];
+const SHDC_SUFFIX = { glsl300es: '.glsl', glsl310es: '.glsl', glsl430: '.glsl', metal_macos: '.metal', wgsl: '.wgsl', hlsl5: '.hlsl', spirv_vk: '' };
 // Vulkan SPIR-V (binary) compiles on its own: STVIS_SPIRV gives it the top-left target origin, as SOKOL_MSL/SOKOL_WGSL do
 const SPIRV_LANGS = [['spirv_vk', 'spirv']];
 const SPIRV_DEFINES = ['STVIS_SPIRV'];
@@ -16,6 +16,8 @@ const VS_TEX_SLOTS = { u_vpass_0: 0, u_vpass_1: 1, u_vpass_2: 2, u_vpass_3: 3, u
 const KNOWN_REQUIRES = ['compute'];
 const MAX_GPU_ITEMS = 1048576;
 const SHARE_MAX_BYTES = 2 * 1024 * 1024;
+const SHARE_MAX_UNPACKED = 8 * 1024 * 1024;
+const SHARE_MAX_FILES = 256;
 const SLUG_RE = /^[a-z0-9_-]{1,64}$/;
 const DEFAULT_FULLSCREEN_VS = `
 out vec2 v_uv;
@@ -392,6 +394,21 @@ function normalizeMslSlots(code, slots) {
   });
 }
 
+/** sokol-shdc numbers HLSL's textures t0, t1... in the order of use, so the names give the slots, as in Metal. */
+function normalizeHlslSlots(code, slots) {
+  return code.replace(/^((?:Texture2D<\w+>|SamplerState) )(\w+) : register\(([ts])\d+\);/gm, (m, p, n, r) => {
+    const s = n in slots ? slots[n] : r === 's' ? slots[n.replace(/_smp$/, '')] : undefined;
+    return s !== undefined ? `${p}${n} : register(${r}${s});` : m;
+  });
+}
+
+const noHlsl = (shd, file) => ({ file, line: 0, col: 0, severity: 'warning', code: 'W_NO_HLSL',
+  message: `the preset does not draw on Windows: '${shd}' has no DirectX form` });
+
+/** Whether stellio.ru takes the preset in a shared pack (the server's `StvisPack`). */
+const shareable = (zip, stage) => zip.length <= SHARE_MAX_BYTES && Object.keys(stage).length <= SHARE_MAX_FILES &&
+  Object.values(stage).reduce((sum, b) => sum + b.length, 0) <= SHARE_MAX_UNPACKED;
+
 /** A nested {dir: {file: bytes}} tree of [paths] for the clang virtual file system. */
 function tree(files, paths) {
   const root = Object.create(null);
@@ -504,7 +521,7 @@ export function createPacker(deps) {
       return { name, pieces, src, map, args, key, res: kept ? { ok: true, files: kept } : null, cached: !!kept };
     });
     const misses = items.filter(it => !it.res);
-    if (misses.length) {
+    const attempt = async (misses) => {
       // Longest jobs first (multi-target render langs & larger shaders) so the worker pool finishes evenly.
       const order = misses.map((it, i) => ({ it, i, w: it.src.length * (it.args[1].includes(':') ? 1.5 : 1) }))
         .sort((a, b) => b.w - a.w);
@@ -521,6 +538,13 @@ export function createPacker(deps) {
           }
         });
       }
+    };
+    if (misses.length) {
+      await attempt(misses);
+      // SPIRV-Cross refuses some code for HLSL alone (gl_NumWorkGroups): the preset packs without it
+      const without = misses.filter(it => !it.res.ok && it.args[1].endsWith(':hlsl5'));
+      for (const it of without) it.args = ['-l', it.args[1].replace(':hlsl5', ''), ...it.args.slice(2)];
+      if (without.length) await attempt(without);
       for (const it of misses) if (it.res.ok && it.key) deps.shaderCache.set(it.key, it.res.files);
     }
     for (const it of items) {
@@ -599,7 +623,7 @@ export function createPacker(deps) {
       if (e instanceof TypeError) fail('E_MANIFEST_SCHEMA', `manifest.json has a field of the wrong type: ${e.message}`);
       throw e;
     }
-    const stage = { 'manifest.json': bytes(files['manifest.json']) };
+    let stage = { 'manifest.json': bytes(files['manifest.json']) };
     for (const a of manifest.assets ?? []) stage[a.path] = bytes(files[a.path]);
     const warnings = [];
 
@@ -664,7 +688,12 @@ export function createPacker(deps) {
       for (const [lang, ext] of [...RENDER_LANGS, ...SPIRV_LANGS]) {
         for (const [stg, outStg] of [['vertex', 'vert'], ['fragment', 'frag']]) {
           let code = out[`${shd}_prog_${lang}_${stg}${SHDC_SUFFIX[lang]}`];
+          if (lang === 'hlsl5' && code === undefined) {
+            if (stg === 'vertex') warnings.push(noHlsl(shd, fsFile));
+            continue;
+          }
           if (lang === 'metal_macos') code = normalizeMslSlots(code, stg === 'vertex' ? VS_TEX_SLOTS : CANONICAL_TEX_SLOTS);
+          if (lang === 'hlsl5') code = normalizeHlslSlots(code, stg === 'vertex' ? VS_TEX_SLOTS : CANONICAL_TEX_SLOTS);
           if (code === undefined) fail('E_SHADER_COMPILE', `sokol-shdc wrote no ${lang} ${stg} shader for ${shd}`, fsFile);
           stage[`shaders/${shd}.${ext}.${outStg}`] = typeof code === 'string' ? enc.encode(code) : code;
         }
@@ -674,7 +703,12 @@ export function createPacker(deps) {
       const out = { ...compiled[idx], ...compiled[idx + 1] };
       for (const [lang, ext] of [...COMPUTE_LANGS, ...SPIRV_LANGS]) {
         let code = out[`${shd}_prog_${lang}_compute${SHDC_SUFFIX[lang]}`];
+        if (lang === 'hlsl5' && code === undefined) {
+          warnings.push(noHlsl(shd, csFile));
+          continue;
+        }
         if (lang === 'metal_macos') code = normalizeMslSlots(code, CANONICAL_TEX_SLOTS);
+        if (lang === 'hlsl5') code = normalizeHlslSlots(code, CANONICAL_TEX_SLOTS);
         if (code === undefined) fail('E_SHADER_COMPILE', `sokol-shdc wrote no ${lang} compute shader for ${shd}`, csFile);
         stage[`shaders/${shd}.${ext}.comp`] = typeof code === 'string' ? enc.encode(code) : code;
       }
@@ -692,7 +726,17 @@ export function createPacker(deps) {
     Object.assign(stage, extra);
 
     t0 = performance.now();
-    const zip = zipStage(stage);
+    let zip = zipStage(stage);
+    if (!shareable(zip, stage)) {
+      // HLSL alone never takes a preset past what the site accepts
+      const bare = Object.fromEntries(Object.entries(stage).filter(([p]) => !/^shaders\/.*\.hlsl\./.test(p)));
+      const bareZip = zipStage(bare);
+      if (shareable(bareZip, bare)) {
+        [zip, stage] = [bareZip, bare];
+        warnings.push({ file: '', line: 0, col: 0, severity: 'warning', code: 'W_NO_HLSL',
+          message: 'the preset does not draw on Windows: with DirectX shaders it is too big to share' });
+      }
+    }
     timings.zipMs = performance.now() - t0;
     if (zip.length > SHARE_MAX_BYTES) {
       warnings.push({ file: '', line: 0, col: 0, severity: 'warning', code: 'W_PACK_SIZE',
