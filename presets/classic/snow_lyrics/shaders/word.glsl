@@ -1,4 +1,4 @@
-// The quad of a word, PAD (left and right, down, up: of its height) wider than it
+// The quad of a word, PAD (left and right, down, up: of its height) wider than it; none where SNOW is asked for and no snow lies
 layout(location=0) in vec2 a_quad_pos;
 #include "shaders/common.glsl"
 #include "shaders/place.glsl"
@@ -19,5 +19,9 @@ void main() {
     v_size = vec4(2.0 * w.h.y * b.z * aspect(), w.title ? 1.0 : 0.0, w.next ? 1.0 : 0.0, fract(float(gl_InstanceIndex) * 0.618 + u_track_seed * 7.0));
     v_rect = w.rect;
     v_tex_step = vec2((w.h.y / max(w.h.x, 1.0e-5)) * w.rect.z, w.rect.w);
-    gl_Position = w.h.y > 0.0 ? vec4(v_uv * 2.0 - 1.0, 0.0, 1.0) : vec4(2.0, 2.0, 0.0, 1.0);
+    bool there = w.h.y > 0.0;
+#ifdef SNOW
+    there = there && w.snow >= 0.01 && w.going <= 0.99 && !w.next;
+#endif
+    gl_Position = there ? vec4(v_uv * 2.0 - 1.0, 0.0, 1.0) : vec4(2.0, 2.0, 0.0, 1.0);
 }

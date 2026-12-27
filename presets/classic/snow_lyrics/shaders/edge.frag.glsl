@@ -10,15 +10,15 @@ flat in vec4 v_rect;
 flat in vec2 v_tex_step;
 out vec4 frag_color;
 
+// No early return: with one, an Adreno 618 draws bright slivers down the left edge of words
 float glyph(vec2 t) {
     vec2 lo = v_rect.xy, hi = v_rect.xy + v_rect.zw;
-    if (t.x < lo.x || t.x > hi.x || t.y < lo.y || t.y > hi.y) return 0.0;
-    return v_size.y > 0.5 ? stvis_sample_image(u_track_text_tex, t).r : stvis_sample_image(u_lyrics_tex, t).r;
+    vec2 inside = step(lo, t) * step(t, hi);
+    return inside.x * inside.y * (v_size.y > 0.5 ? stvis_sample_image(u_track_text_tex, t).r : stvis_sample_image(u_lyrics_tex, t).r);
 }
 
 void main() {
     float H = v_size.x;
-    if (v_word.z < 0.01 || v_word.w > 0.99 || v_size.z > 0.5) discard;
     vec2 st = max(v_tex_step * 0.022, vec2(v_tex_step.x, v_tex_step.y) * (1.2 / max(H * u_resolution.y, 1.0)));
     float c0 = glyph(v_tex);
     float up = glyph(v_tex + vec2(0.0, st.y));

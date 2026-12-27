@@ -18,8 +18,8 @@ vec4 sample_cover_art(vec2 cq, float swap_t) {
     float ca = cur.a * u_has_cover * box;
     vec4 cur_pm = vec4(cur.rgb * ca, ca);
     if (swap_t < 0.996) {
-        vec2 puv = vec2(0.5 + 0.5 * clamp(cc.x, 0.002, 0.998), clamp(cc.y, 0.002, 0.998) * (255.0 / 258.0));
-        vec4 prv_pm = stvis_sample_target(u_pass_0, puv) * box;
+        vec2 puv = vec2(0.5 + 0.5 * clamp(cc.x, 0.002, 0.998), clamp(cc.y, 0.002, 0.998) * (256.0 / 258.0));
+        vec4 prv_pm = textureLod(sampler2D(u_pass_0, u_pass_0_smp), puv, 0.0) * box;
         return mix(prv_pm, cur_pm, smoothstep(0.0, 1.0, swap_t));
     }
     return cur_pm;
@@ -29,8 +29,8 @@ float cover_shape_at(vec2 cq, float swap_t) {
     if (cq.x < 0.0 || cq.x > 1.0 || cq.y < 0.0 || cq.y > 1.0) return 0.0;
     float ca = stvis_sample_image(u_cover_tex, cq).a * u_has_cover;
     if (swap_t < 0.996) {
-        vec2 puv = vec2(0.5 + 0.5 * clamp(cq.x, 0.002, 0.998), clamp(cq.y, 0.002, 0.998) * (255.0 / 258.0));
-        float pa = stvis_sample_target(u_pass_0, puv).a;
+        vec2 puv = vec2(0.5 + 0.5 * clamp(cq.x, 0.002, 0.998), clamp(cq.y, 0.002, 0.998) * (256.0 / 258.0));
+        float pa = textureLod(sampler2D(u_pass_0, u_pass_0_smp), puv, 0.0).a;
         return mix(pa, ca, smoothstep(0.0, 1.0, swap_t));
     }
     return ca;
@@ -57,6 +57,7 @@ void main() {
             vec2 sd_box = max(abs(cq - 0.5) - 0.5, 0.0);
             float dist_box = length(sd_box);
             mediump float drop_sh = exp(-dist_box * dist_box * 1100.0) * smoothstep(0.048, 0.0, dist_box) * 0.28 * vis * (1.0 - smoothstep(0.05, 0.65, v_cov.y));
+            drop_sh *= cover_shape_at(clamp(cq, 0.0, 1.0), swap_t) * cover_shape_at(vec2(0.06), swap_t);
             r = vec4(vec3(0.003, 0.008, 0.020) * drop_sh, drop_sh);
 
             // Cover picture & dissolve-to-snow front
@@ -100,9 +101,9 @@ void main() {
                 float cx = clamp(cq.x, 0.002, 0.998);
                 float y_top = 1.0;
                 float rim_ok = smoothstep(-0.003, 0.003, cq.x) * smoothstep(1.003, 0.997, cq.x);
-                if (cover_shape_at(vec2(cx, 0.990), swap_t) < 0.5) {
-                    float lo = 0.55, hi = 0.99;
-                    for (int k = 0; k < 4; k++) {
+                if (cover_shape_at(vec2(cx, 0.998), swap_t) < 0.5) {
+                    float lo = 0.55, hi = 1.0;
+                    for (int k = 0; k < 9; k++) {
                         float mid = 0.5 * (lo + hi);
                         if (cover_shape_at(vec2(cx, mid), swap_t) > 0.5) lo = mid; else hi = mid;
                     }

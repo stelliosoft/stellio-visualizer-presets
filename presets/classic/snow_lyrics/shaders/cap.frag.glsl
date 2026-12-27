@@ -12,7 +12,6 @@ flat in vec2 v_tex_step;
 out vec4 frag_color;
 
 void main() {
-    if (v_word.z < 0.01 || v_word.w > 0.99 || v_size.z > 0.5) discard;
     float H = v_size.x, px = 1.0 / u_resolution.y;
     float max_h = 0.23 * H;
     float s = max(px, max_h / 14.0);

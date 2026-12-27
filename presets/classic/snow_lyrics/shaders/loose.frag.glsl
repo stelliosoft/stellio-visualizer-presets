@@ -57,7 +57,7 @@ void main() {
             if (v_cov.z > 0.02 && cq.x >= 0.0 && cq.x <= 1.0 && cq.y > 0.90 && cq.y < 1.07) {
                 vec2 prof = cover_cap_profile(cq.x);
                 float sd = min(1.0 + prof.x - cq.y, cq.y - (1.0 - prof.y));
-                float cap_here = smoothstep(-0.004, 0.006, sd) * u_has_cover * cov_vis;
+                float cap_here = smoothstep(-0.004, 0.006, sd) * smoothstep(0.4, 0.6, stvis_sample_image(u_cover_tex, vec2(cq.x, 0.985)).a) * u_has_cover * cov_vis;
                 add = max(add, cap_here * 0.95);
             }
         }

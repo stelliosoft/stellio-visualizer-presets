@@ -112,7 +112,7 @@ void main() {
         float key = u_has_lyrics > 0.5 && u_lyric_words > 0.5 ? stvis_lyric_word(0, 0).start : -1.0;
         bool turn = !first && (track || abs(key - p.y) > 0.01);
         // back from the background, the words of a while ago are not there to fall
-        bool away = track ? u_event_times.y > 0.6 : u_event_times.z > 0.6 && abs(u_track_pos - stvis_fetch(u_pass_0, ivec2(8, 0)).w) > 0.6;
+        bool away = !playing || (track ? u_event_times.y > 0.6 : u_event_times.z > 0.6 && abs(u_track_pos - stvis_fetch(u_pass_0, ivec2(8, 0)).w) > 0.6);
         frag_color = vec4(turn ? 0.0 : first ? 99.0 : min(p.x + dt, 99.0), key, 0.0, turn ? (away ? 2.0 : track ? 1.0 : 0.0) : p.w);
     }
 }
