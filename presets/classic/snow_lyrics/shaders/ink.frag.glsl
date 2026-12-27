@@ -4,6 +4,8 @@ in vec2 v_uv;
 in vec2 v_tex;
 flat in vec4 v_word;
 flat in vec4 v_size;
+flat in vec4 v_rect;
+flat in vec2 v_tex_step;
 out vec4 frag_color;
 
 float text(vec2 at) { return v_size.y > 0.5 ? stvis_sample_image(u_track_text_tex, at).r : stvis_sample_image(u_lyrics_tex, at).r; }

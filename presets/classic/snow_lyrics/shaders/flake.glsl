@@ -11,7 +11,8 @@ float num(float n) { return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }
 
 void main() {
     float A = aspect(), size = a_inst_0.w, light = a_inst_0.z, id = float(gl_InstanceIndex);
-    int kind = min(gl_InstanceIndex & 15, 2);
+    int lane = gl_InstanceIndex & 15;
+    int kind = lane == 0 ? 0 : (lane <= 4 ? 1 : 2);
     vec2 at = a_inst_0.xy;
     if (kind == 0) {
         // it comes down to its place on the letter, rests there and is one with the snow

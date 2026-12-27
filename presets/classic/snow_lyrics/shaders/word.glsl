@@ -4,8 +4,10 @@ layout(location=0) in vec2 a_quad_pos;
 #include "shaders/place.glsl"
 out vec2 v_uv;
 out vec2 v_tex;
-flat out vec4 v_word;  // opacity, light, snow on it, how far that snow is gone
-flat out vec4 v_size;  // its height in screen heights, 1 the title's picture, 1 the next line, a number of its own
+flat out vec4 v_word;     // opacity, light, snow on it, how far that snow is gone
+flat out vec4 v_size;     // its height in screen heights, 1 the title's picture, 1 the next line, a number of its own
+flat out vec4 v_rect;     // this word's rect in its text texture
+flat out vec2 v_tex_step; // 1 word-height (x, y) in text texture coordinates
 
 void main() {
     Word w = word_at(gl_InstanceIndex);
@@ -15,5 +17,7 @@ void main() {
     v_tex = w.rect.xy + (d / max(w.h, vec2(1.0e-5)) * 0.5 + 0.5) * w.rect.zw;
     v_word = vec4(w.seen, w.light, w.snow, w.going);
     v_size = vec4(2.0 * w.h.y * b.z * aspect(), w.title ? 1.0 : 0.0, w.next ? 1.0 : 0.0, fract(float(gl_InstanceIndex) * 0.618 + u_track_seed * 7.0));
+    v_rect = w.rect;
+    v_tex_step = vec2((w.h.y / max(w.h.x, 1.0e-5)) * w.rect.z, w.rect.w);
     gl_Position = w.h.y > 0.0 ? vec4(v_uv * 2.0 - 1.0, 0.0, 1.0) : vec4(2.0, 2.0, 0.0, 1.0);
 }

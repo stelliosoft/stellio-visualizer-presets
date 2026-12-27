@@ -20,10 +20,11 @@ vec4 word_box() {
     return b;
 }
 
-// The part of the screen that can hold a word, the snow on it or what falls off it: left, bottom, right, top
+// The part of the screen that can hold a word, the cover, the snow on them or what falls off them: left, bottom, right, top
 vec4 busy_box() {
-    vec4 b = word_box();
-    return clamp(vec4(b.xy - vec2(0.02, 0.16), b.xy + b.zw + vec2(0.02, 0.04)), 0.0, 1.0);
+    vec4 wb = word_box(), cb = cover_box();
+    vec2 lo = min(wb.xy, cb.xy), hi = max(wb.xy + wb.zw, cb.xy + cb.zw);
+    return clamp(vec4(lo - vec2(0.04, 0.38), hi + vec2(0.04, 0.08)), 0.0, 1.0);
 }
 
 // Light as the screen shows it

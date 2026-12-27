@@ -1,2 +1,2 @@
-#define PAD vec3(0.03, 0.0, 0.16)
+#define PAD vec3(0.04, 0.06, 0.22)
 #include "shaders/word.glsl"

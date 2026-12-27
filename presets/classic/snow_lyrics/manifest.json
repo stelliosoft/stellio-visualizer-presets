@@ -3,9 +3,9 @@
   "id": "snow_lyrics",
   "name": "Snow Lyrics",
   "author": "Stellio",
-  "version": "1.0.0",
-  "inputs": ["spectrum", "energy", "lyrics", "track_text"],
-  "optional_inputs": ["lyrics"],
+  "version": "1.1.0",
+  "inputs": ["spectrum", "energy", "lyrics", "track_text", "cover"],
+  "optional_inputs": ["lyrics", "cover"],
   "requires": ["compute"],
   "assets": [
     { "slot": 0, "path": "assets/noise.png", "wrap": "repeat", "filter": "linear" },
@@ -20,9 +20,10 @@
   "targets": {
     "state":  { "format": "rgba32f", "width": 10, "height": 1, "feedback": true, "filter": "nearest" },
     "layout": { "format": "rgba32f", "width": 66, "height": 4, "feedback": true, "filter": "nearest" },
+    "covers": { "format": "rgba8",   "width": 512, "height": 258, "feedback": true },
     "ink":    { "format": "rgba16f", "scale": 0.5, "feedback": true },
     "edge":   { "format": "rgba16f", "scale": 0.5 },
-    "cap":    { "format": "rgba8", "scale": 0.5, "feedback": true },
+    "cap":    { "format": "rgba8",   "scale": 0.5, "feedback": true },
     "loose":  { "format": "rgba16f", "scale": 0.5, "feedback": true },
     "light":  { "format": "rgba16f", "scale": 0.022 },
     "glow":   { "format": "rgba16f", "scale": 0.04 },
@@ -31,9 +32,10 @@
   "passes": [
     { "id": "state",  "geometry": "fullscreen", "shader": "state",  "target": "state",  "reads": ["state:prev", "audio", "lyrics"] },
     { "id": "layout", "geometry": "fullscreen", "shader": "layout", "target": "layout", "reads": ["state", "layout:prev", "lyrics", "track_text"] },
-    { "id": "loose",  "geometry": "instanced_quad", "shader": "loose", "instances": 8, "target": "loose", "blend": "none", "reads": ["state", "loose:prev", "cap:prev", "ink:prev", "asset:0"] },
+    { "id": "covers", "geometry": "fullscreen", "shader": "covers", "target": "covers", "reads": ["covers:prev", "state", "cover"] },
+    { "id": "loose",  "geometry": "instanced_quad", "shader": "loose", "instances": 8, "target": "loose", "blend": "none", "reads": ["state", "loose:prev", "cap:prev", "ink:prev", "asset:0", "cover"] },
     { "id": "ink",    "geometry": "instanced_quad", "shader": "ink", "instances": 650, "target": "ink", "blend": "none", "reads": ["state", "layout", "lyrics", "track_text"] },
-    { "id": "edge",   "geometry": "instanced_quad", "shader": "edge", "instances": 650, "target": "edge", "blend": "none", "reads": ["state", "layout", "ink", "lyrics", "track_text", "asset:0"] },
+    { "id": "edge",   "geometry": "instanced_quad", "shader": "edge", "instances": 650, "target": "edge", "blend": "none", "reads": ["state", "layout", "lyrics", "track_text", "asset:0"] },
     { "id": "cap",    "geometry": "instanced_quad", "shader": "cap", "instances": 650, "target": "cap", "blend": "none", "reads": ["state", "layout", "edge", "lyrics", "track_text", "asset:0"] },
     { "id": "light",  "geometry": "fullscreen", "shader": "light",  "target": "light",  "reads": ["ink", "cap"] },
     { "id": "glow",   "geometry": "fullscreen", "shader": "glow",   "target": "glow",   "reads": ["light"] },
@@ -41,7 +43,7 @@
     { "id": "air",    "geometry": "fullscreen", "shader": "air",    "target": "air",    "reads": ["glow", "state"] },
     { "id": "sheet",  "geometry": "fullscreen", "shader": "sheet", "target": "screen", "reads": ["air"] },
     { "id": "far",    "geometry": "instanced_quad", "shader": "far", "instance_buffer": "flakes", "blend": "additive", "clear": false, "target": "screen", "reads": ["glow", "state"] },
-    { "id": "words",  "geometry": "instanced_quad", "shader": "words", "instances": 8, "blend": "premultiplied", "clear": false, "target": "screen", "reads": ["state", "ink", "cap", "loose", "asset:0"] },
+    { "id": "words",  "geometry": "instanced_quad", "shader": "words", "instances": 8, "blend": "premultiplied", "clear": false, "target": "screen", "reads": ["covers", "ink", "cap", "loose", "asset:0", "cover"] },
     { "id": "near",   "geometry": "instanced_quad", "shader": "near", "instance_buffer": "flakes", "blend": "additive", "clear": false, "target": "screen", "reads": ["glow", "state", "asset:1"] }
   ]
 }

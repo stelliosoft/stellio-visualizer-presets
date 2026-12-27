@@ -19,7 +19,7 @@ void waiting(int line, vec4 r, float tall, out vec2 c, out vec2 h) {
 }
 
 // Settles fast at first, then slowly on for as long as the line stands
-float settled(float t) { return t <= 0.0 ? 0.0 : 0.8 * (1.0 - exp(-t / 1.1)) + 0.45 * (1.0 - exp(-t / 9.0)); }
+float settled(float t) { return t <= 0.0 ? 0.0 : 0.82 * (1.0 - exp(-t / 1.0)) + 0.42 * (1.0 - exp(-t / 8.0)); }
 
 // Small under the line -> gone -> large in its place, the first word whole just as its line starts, the rest right after,
 // so that a line sung to its very end has room to leave; it comes down the last little way
@@ -35,6 +35,7 @@ void arrive(inout Word w, int line, int i, vec4 l, float tall, float left, float
 Word word_at(int id) {
     int line = id / 64, i = id - 64 * line;
     vec4 b = word_box(), s8 = stvis_fetch(u_vpass_0, ivec2(8, 0));
+    float word_vis = stvis_fetch(u_vpass_0, ivec2(4, 0)).x;
     float tall = b.w / (b.z * aspect()), t = u_track_pos, nextStart = u_lyric_next_words > 0.5 ? stvis_lyric_word(1, 0).start : 1.0e6;
     Word w = Word(vec4(0.0), vec2(0.0), vec2(0.0), 0.0, 0.0, 0.0, 0.0, false, false);
     if (id > 129) return w;
@@ -66,6 +67,10 @@ Word word_at(int id) {
         w.snow = id == 128 ? settled(min(u_event_times.y, t + 1.0)) * w.seen : 0.0; // the artist is too small to bear any
         w.going = 1.0 - smoothstep(0.55, 1.0, max(s8.y, step(0.5, 1.0 - s8.x)));
     }
+    // Step back smoothly while the paused cover is shown (or turning to snow)
+    float wv = smoothstep(0.0, 1.0, word_vis);
+    w.seen *= wv;
+    w.snow *= smoothstep(0.20, 0.90, word_vis);
     if (w.rect.z <= 0.0 || w.seen < 0.003) w.h = vec2(0.0);
     return w;
 }
