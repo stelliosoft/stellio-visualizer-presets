@@ -1,66 +1,69 @@
-// The snow. Three in five fly with the words: into the letters as they gather, off them as the wind takes them, off the sung
-// ones on a beat. The rest fall through the whole screen at three depths and more, carried by the same air as the powder
+// The snow. One flake in sixteen comes down on the letters that are sung, one in sixteen is what falls off them, the rest
+// falls through the whole screen at every depth. The air is slow and even: a few long waves, nothing in it follows a beat
 #include "shaders/common.glsl"
-#include "shaders/flow.glsl"
-struct Flake { vec4 at; vec4 go; }; // at: x, y, light 0..1, size    go: velocity (screen heights a second), life left, how long it lives (0: it falls)
+struct Flake { vec4 at; vec4 go; }; // at: x, y, light 0..1, size    go: velocity (screen heights a second), seconds left, of how many
 stvis_buffer(0, Flake, flakes);
 
 float rnd(uint a, uint b) { uint v = a * 747796405u + b * 2891336453u + 1u; v = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u; v = (v >> 22u) ^ v; v = v * 747796405u + 2891336453u; v = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u; return float(((v >> 22u) ^ v) >> 8u) / 16777216.0; }
 
+vec2 air(vec2 q, float t) {
+    float s = u_track_seed * 40.0;
+    vec2 v = vec2(sin(q.y * 5.1 + t * 0.23 + s) + 0.6 * sin(q.y * 9.7 - q.x * 3.0 + t * 0.31 + s * 1.7),
+                  0.7 * sin(q.x * 6.3 + t * 0.19 + s * 2.3) + 0.4 * sin(q.x * 11.0 + q.y * 4.0 - t * 0.27));
+    return 0.0085 * v + vec2(side() * (0.014 + 0.010 * sin(t * 0.13 + s)), 0.0);
+}
+
 void main() {
     if (stvis_thread_id >= uint(u_count)) return;
-    uint id = stvis_thread_id, salt = uint(u_frame) * 8u;
+    uint id = stvis_thread_id, salt = uint(u_frame) * 16u, kind = min(id & 15u, 2u); // 0 comes down on a letter, 1 falls off one
     Flake s = flakes[id];
-    if (id >= 2048u) { flakes[id] = Flake(vec4(0.0), vec4(0.0)); return; } // 2048 at Balanced as at High
-    float dt = clamp(u_dt, 0.001, 0.05), A = aspect();
+    float t = mod(u_time, 4096.0), live = stvis_fetch(u_pass_2, ivec2(2, 0)).x * (u_reduce_motion > 0.5 ? 0.5 : 1.0);
+    float dt = clamp(u_dt, 0.001, 0.05) * live, A = aspect(), blow = stvis_param(1);
     bool first = u_frame < 2.0;
     if (first) s = Flake(vec4(0.0), vec4(0.0));
-    bool on_words = id % 5u < 3u; // mixed, so a low tier's fewer are both kinds
-    if (on_words) {
+    if (kind < 2u) {
+        s.go.z -= dt;
         if (s.go.z <= 0.0) {
-            vec4 b = word_box();
-            vec2 p = b.xy + b.zw * vec2(rnd(id, salt), rnd(id, salt + 1u));
-            vec4 ink = stvis_sample_target(u_pass_1, p);
-            float flag = abs(ink.a);
             s.at.z = 0.0;
-            if (ink.r > 0.35 && u_is_playing > 0.5) {
-                vec2 off = away(stvis_fetch(u_pass_2, ivec2(9, 0)).z);
-                float r1 = rnd(id, salt + 2u), r2 = rnd(id, salt + 3u), r3 = rnd(id, salt + 4u), r4 = rnd(id, salt + 5u);
-                float beat = u_beat_impulse * u_beat_impulse, size = 0.0009 + 0.0022 * r3 * r3 * r3;
-                if (flag > 0.9) { { // one in nine flies close by, large and soft
-                    bool close = id % 9u == 0u;
-                    s.at = vec4(p, close ? 0.32 : 0.9, close ? mix(0.007, 0.022, r3 * r3) : size * 1.25);
-                    s.go = vec4(off * (0.35 + 1.1 * r1) + (vec2(r2, r4) - 0.5) * vec2(0.55, 0.75), 1.0, mix(1.0, 2.6, r3));
-                } }
-                else if ((flag > 0.05 && flag < 0.15) || flag > 0.55) { // it ends where a letter is
-                    vec2 v = off * (0.25 + 0.5 * r1) + (vec2(r2, r4) - 0.5) * 0.5;
-                    s.at = vec4(p - to_uv(v) * 0.30, 0.9, size); s.go = vec4(v, 1.0, -0.30);
-                } else if (ink.g > 0.0 && ink.g < 65.0 && r1 < (0.02 + 0.8 * beat) * 6.0 * dt) { s.at = vec4(p, 0.8, size); s.go = vec4(off * 0.10 + (vec2(r2, r4) - 0.5) * 0.12, 1.0, mix(0.6, 1.5, r3)); }
+            vec4 b = word_box();
+            for (uint k = 0u; k < 6u; k++) {
+                vec2 p = b.xy + b.zw * vec2(rnd(id, salt + 2u * k), rnd(id, salt + 2u * k + 1u));
+                float r1 = rnd(id, salt + 12u), r2 = rnd(id, salt + 13u), r3 = rnd(id, salt + 14u);
+                if (kind == 0u) {
+                    vec4 e = stvis_sample_target(u_pass_0, p);
+                    if (e.r <= 0.0 || e.g > 0.0 || r3 > stvis_param(0)) continue;
+                    float life = 1.8 + 3.4 * r1;
+                    s.at = vec4(p + vec2(0.0, 0.5 * e.r), 1.0, 0.0007 + 0.0012 * r2 * r2); // where it will lie
+                    s.go = vec4(side() * (0.012 + 0.014 * r3) * blow, -(0.050 + 0.035 * r2), life + 0.35, life + 0.35);
+                } else {
+                    vec4 l = stvis_sample_target(u_pass_1, p);
+                    if (l.r < 0.3 || l.g > 0.35) continue;
+                    float life = 0.7 + 0.9 * r1;
+                    s.at = vec4(p, 0.75, 0.0005 + 0.0010 * r2 * r2);
+                    s.go = vec4((r3 - 0.5) * 0.05, -0.03 - 0.10 * r2, life, life);
+                }
+                break;
             }
-        } else {
-            if (s.go.w > 0.0) s.go.xy += (stvis_sample_target(u_pass_0, s.at.xy).yz * 1.2 + vec2(0.0, -0.05) - s.go.xy) * (1.0 - exp(-dt * 2.2));
-            if (s.go.w > 0.0) s.go.xy += away(stvis_fetch(u_pass_2, ivec2(9, 0)).z) * (2.2 * dt * u_beat_impulse * u_beat_impulse);
-            s.at.xy += to_uv(s.go.xy) * dt;
-            s.go.z -= dt / abs(s.go.w);
+        } else if (kind == 1u) {
+            s.go.xy += (vec2(s.go.x * 0.5, -0.17) - s.go.xy) * (1.0 - exp(-dt * 2.5));
+            s.at.xy += s.go.xy / vec2(A, 1.0) * dt;
         }
     } else {
-        float k = float(id), d = rnd(id, 7u), near = pow(d, 24.0); // few are near
-        float m = 0.05 * near + 0.01;
-        first = first || s.at.w == 0.0; // a higher tier brings new ones
-        if (first) s.at.xy = vec2(rnd(id, 11u), rnd(id, 12u));
-        s.at.w = mix(0.0008, 0.0021, d * d) + 0.0042 * near;
-        // each feels the air a little way off, or they would all gather in its streams
-        vec2 v = stvis_sample_target(u_pass_0, clamp(s.at.xy + 0.30 * (vec2(rnd(id, 15u), rnd(id, 16u)) - 0.5), 0.01, 0.99)).yz;
-        float ph = k * 2.4 + mod(u_time, 1000.0) * (0.8 + 0.9 * rnd(id, 13u)), live = stvis_fetch(u_pass_2, ivec2(8, 0)).z * (u_reduce_motion > 0.5 ? 0.5 : 1.0);
-        vec2 want = v * (0.45 + 0.9 * d) * live + away(stvis_fetch(u_pass_2, ivec2(9, 0)).z) * (0.55 * (0.3 + 0.7 * d) * max(stvis_fetch(u_pass_2, ivec2(0, 0)).x - 0.35, 0.0) * live) + (vec2(0.022 * sin(ph), 0.0) - vec2(0.0, 0.035 + 0.085 * d)) * live;
-        s.go = vec4(first ? want : s.go.xy + (want - s.go.xy) * (1.0 - exp(-dt * 4.0)), 0.0, 0.0);
-        s.at.xy += to_uv(s.go.xy) * dt;
-        vec2 span = 1.0 + 2.0 * vec2(m / A, m);
-        s.at.xy = mod(s.at.xy + vec2(m / A, m), span) - vec2(m / A, m);
-        // the bigger the song, the more of them
-        float share = stvis_param(2) * (0.45 + 0.50 * stvis_fetch(u_pass_2, ivec2(5, 0)).x), on = step(rnd(id, 14u), share);
-        float want_l = on * mix(0.16, 0.70, d * d) * (1.0 - 0.80 * near);
-        s.at.z = first ? want_l : s.at.z + (want_l - s.at.z) * (1.0 - exp(-dt / 0.8));
+        // depth: 0 far .. 1 at the glass; few are near, a handful out of focus
+        float d = rnd(id, 7u), near = smoothstep(0.991, 1.0, d), r = rnd(id, 8u);
+        float m = 0.03;
+        if (first || s.at.w == 0.0) { s.at.xy = vec2(rnd(id, 11u), rnd(id, 12u)); s.at.z = 0.0; }
+        s.at.w = mix(0.00060, 0.0028, d * d) * (0.8 + 0.5 * r) + 0.0014 * smoothstep(0.86, 0.985, d) + 0.0110 * near * (0.35 + r);
+        float turn = 6.2832 * rnd(id, 13u) + t * (0.7 + 0.9 * rnd(id, 15u)), deep = 0.35 + 0.65 * d + 0.7 * near;
+        vec2 v = air(s.at.xy * vec2(A, 1.0) + 0.25 * r, t) * blow + vec2(0.0045 * sin(turn), 0.0025 * sin(turn * 1.7));
+        v.y -= 0.045 + 0.030 * r;
+        s.go = vec4(v * deep, 0.0, 0.0);
+        s.at.xy += s.go.xy / vec2(A, 1.0) * dt;
+        vec2 e = vec2(m / A, m), span = 1.0 + 2.0 * e;
+        s.at.xy = mod(s.at.xy + e, span) - e;
+        float share = stvis_param(0) * (0.42 + 0.45 * stvis_fetch(u_pass_2, ivec2(5, 0)).x), on = step(rnd(id, 14u), share);
+        float light = on * mix(0.20, 0.85, d) * mix(1.0, 0.075, near) * (0.88 + 0.12 * sin(turn * 1.3));
+        s.at.z = first ? light : s.at.z + (light - s.at.z) * (1.0 - exp(-clamp(u_dt, 0.001, 0.05) / 1.2));
     }
     flakes[id] = s;
 }
