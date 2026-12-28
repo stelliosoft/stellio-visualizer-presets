@@ -3,7 +3,7 @@
   "id": "sand_cover_shatter",
   "name": "Sand Cover Shatter",
   "author": "Stellio",
-  "version": "3.1.2",
+  "version": "3.2.0",
   "requires": ["compute"],
   "inputs": ["spectrum", "energy", "cover"],
   "optional_inputs": ["cover"],
@@ -18,15 +18,13 @@
     "dust": { "count": 8192, "stride": 32 }
   },
   "targets": {
-    "drive": { "format": "rgba32f", "width": 48, "height": 2, "feedback": true, "filter": "nearest" },
-    "field": { "format": "rgba16f", "width": 48, "height": 32, "feedback": true }
+    "drive": { "format": "rgba32f", "width": 48, "height": 3, "feedback": true, "filter": "nearest" }
   },
   "passes": [
     { "id": "drive", "geometry": "fullscreen", "shader": "drive", "target": "drive", "reads": ["drive:prev", "audio"] },
-    { "id": "field", "geometry": "fullscreen", "shader": "field", "target": "field", "reads": ["drive", "field:prev"] },
-    { "id": "simulate", "compute": "simulate", "threads": 262144, "buffers": ["grains"], "reads": ["drive", "field", "cover"] },
+    { "id": "simulate", "compute": "simulate", "threads": 262144, "buffers": ["grains"], "reads": ["drive", "cover"] },
     { "id": "drift", "compute": "drift", "threads": 8192, "buffers": ["dust"], "reads": ["drive"] },
-    { "id": "composite", "geometry": "fullscreen", "shader": "composite", "target": "screen", "reads": ["drive", "field", "cover"] },
+    { "id": "composite", "geometry": "fullscreen", "shader": "composite", "target": "screen", "reads": ["drive", "cover"] },
     {
       "id": "grains", "geometry": "instanced_quad", "shader": "grains", "target": "screen", "clear": false,
       "blend": "premultiplied", "instance_buffer": "grains", "reads": ["drive"]

@@ -14,6 +14,8 @@ vec3 sampleCell(vec2 bu, float A) {
     return stvis_sample_image(u_cover_tex, cropUv(bu, A)).rgb;
 }
 
+const float CARRY = 0.55;   // how far a held level carries the sand: the rest of the room is the hits'
+
 vec2 hash2(uint id, uint salt) { return vec2(h01(id, salt), h01(id, salt + 101u)); }
 
 // Smooth 2D value noise for the turbulence
@@ -92,14 +94,19 @@ void main() {
     }
     if (f.kind > 3.5) {
         // the sand cover while playing: each grain hears one band, the lows round the bottom of the cover, the highs
-        // round its top (both sides alike, a few neighbours mixed in), as that band was when it left the centre.
-        // The lows roll their grains outwards, the mids carry theirs round eddies, the highs make theirs hop.
+        // round its top (both sides alike, a few neighbours mixed in). Two things move it: the band's hit throws it at
+        // once, its place set and not pushed there, so the throw is on the frame the hit is heard, and each grain falls
+        // back at its own pace on its own curve; the band's level carries it slowly: the lows roll their grains outwards,
+        // the mids carry theirs round eddies, the highs' hop.
         float q1 = h01(i, 51u), q2 = h01(i, 53u), q3 = h01(i, 57u);
         float th = atan(abs(r.x), -r.y) / PI;
         float band = clamp(mix(0.42, th, smoothstep(0.02, 0.20, rl)) + (q3 - 0.5) * 0.16, 0.0, 1.0);
-        float lvl = stvis_sample_target(u_pass_1, vec2((band * float(BANDS - 1) + 0.5) / float(BANDS), clamp(rl / FIELD_R, 0.0, 1.0))).x;
-        float low = 1.0 - smoothstep(0.22, 0.42, band), high = smoothstep(0.60, 0.80, band);
-        vec4 own = stvis_fetch(u_pass_0, ivec2(int(band * float(BANDS - 1) + 0.5), 1));
+        int bi = int(band * float(BANDS - 1) + 0.5);
+        vec4 own = stvis_fetch(u_pass_0, ivec2(bi, 1)), loud = stvis_fetch(u_pass_0, ivec2(5, 0));
+        // how big the song is now against its own loudest, and a little how loud it is at all: a lone guitar is no drum kit
+        float open = mix(0.2, 1.0, smoothstep(0.35, 0.95, loud.y / max(loud.z, 1e-3))) * pow(clamp(loud.x / 1.1, 0.1, 1.0), 0.42);
+        float low = 1.0 - smoothstep(0.22, 0.42, band), high = smoothstep(0.60, 0.80, band), mid = 1.0 - low - high;
+        float lvl = own.x * open, hit = max(stvis_fetch(u_pass_0, ivec2(bi, 2)).x, (1.0 - smoothstep(0.28, 0.48, band)) * stvis_fetch(u_pass_0, ivec2(6, 0)).x) * open;
         float phase = own.z, turn = c4.z;
         float far = q1 * q1 * q1;   // most grains keep the picture, the rest fly
         float out0 = smoothstep(0.0, 0.5, rl);
@@ -109,7 +116,7 @@ void main() {
         // mids: neighbours carried together round broad eddies, some far, drawn out into strands
         vec2 e = home * 6.5;
         vec2 eddy = vec2(sin(e.y + turn) + 0.6 * sin(e.x * 1.7 - turn * 1.3), cos(e.x - turn * 0.9) + 0.6 * cos(e.y * 1.6 + turn));
-        off += (1.0 - low - high) * (0.030 + 0.080 * far) * eddy;
+        off += mid * (0.030 + 0.080 * far) * eddy;
         // highs: hops, each grain at its own time
         float hop = fract(phase * (0.45 + 0.4 * q2) + q3 * 17.0);
         off += high * (0.006 + 0.24 * far * q1) * vec2((q2 - 0.5) * 1.4 * hop, 4.0 * hop * (1.0 - hop));
@@ -118,13 +125,35 @@ void main() {
         float rim = smoothstep(0.36, 0.5, max(ar.x, ar.y));
         float run = fract(phase * 0.22 + q2 * 7.0);
         // (a band's lately held level keeps them streaming between its notes)
-        off = off * lvl + dir * rim * step(0.66, q3) * run * (0.35 + 0.65 * q1) * (0.15 * lvl + 0.20 * sqrt(min(own.w * 2.0, 1.0)));
-        off *= clamp(stvis_param(1), 0.0, 2.0) * f.t;
-        // pulled to its place by a spring, so a level that jumps still moves the grain smoothly
+        off = off * lvl + dir * rim * step(0.66, q3) * run * (0.35 + 0.65 * q1) * (0.15 * lvl + 0.14 * open * sqrt(min(own.w * 2.0, 1.0)));
+        float k = clamp(stvis_param(1), 0.0, 2.0) * f.t;
+        off *= k * mix(CARRY, 0.75, mid);
+        // the throw: most grains go together, in the same swells and eddies, so the picture bends like a dune; a few, others
+        // each time, fly far and every way
+        uint draw = uint(u_time * 3.0) * 16u;
+        float t1 = h01(i, 200u + draw), t2 = h01(i, 201u + draw);
+        float fly = t1 * t1 * t1, ca = (h01(i, 202u + draw) - 0.5) * 2.2;
+        vec2 flown = dir * out0 * fly * fly * (0.36 * low + 0.26 * mid) + mid * 0.09 * fly * eddy
+                   + vec2(0.0, high * smoothstep(0.05, 0.42, rl) * 0.24 * fly * t2);
+        vec2 toss = dir * low * out0 * (0.042 + 0.018 * bend + 0.030 * sin(rl * 20.0 + 1.8 * bend - d0.w))
+                  + mid * ((0.009 + 0.019 * out0) * eddy + 0.026 * out0 * dir)
+                  + vec2(0.0, high * smoothstep(0.05, 0.42, rl) * (0.014 + 0.008 * bend))
+                  + flown * cos(ca) + vec2(-flown.y, flown.x) * sin(ca);
+        toss *= hit * k;
+        bool on = g.c.z == 4.0;
+        vec4 last = on ? g.b : vec4(0.0);
+        // the farther out, the longer the way back, and the more it curls
+        float ll = length(last.yz), loose = smoothstep(0.05, 0.14, ll);
+        float fall = exp(-dt / (mix(0.19, 0.12, high) + 0.45 * q2 * loose));
+        float wa = (q1 - 0.5) * 8.0 * loose * dt;
+        vec2 thrown = (last.yz * cos(wa) + vec2(-last.z, last.y) * sin(wa)) * fall;
+        if (dot(toss, toss) > dot(thrown, thrown)) thrown = mix(thrown, toss, 1.0 - exp(-dt / 0.010));   // most of it in one frame
+        float glow = max(hit, last.w * fall);
+        // carried: eased to its place; thrown: there now. b.yz keeps the throw, b.w its light
         if (g.c.z < 0.5) g.a = vec4(home, 0.0, 0.0);
-        vec2 v = (g.a.zw + dt * 170.0 * (home + off - g.a.xy)) / (1.0 + dt * 18.0 + dt * dt * 170.0);
-        g.a = vec4(g.a.xy + v * dt, v);
-        g.b = vec4(lvl * f.t * (1.0 + high), 0.0, 0.0, 0.0);
+        vec2 was = g.a.xy, carried = was - last.yz, to = mix(carried, home + off, 1.0 - exp(-dt / 0.09));
+        g.a = vec4(to + thrown, (to - carried + 0.15 * (thrown - last.yz)) / dt);   // short streaks: loose sand, no bristles
+        g.b = vec4((0.7 * lvl + 0.35 * glow) * f.t * (1.0 + 0.5 * high), thrown, glow);
         g.c = vec4(packColor(sampleCell(bu, A)), -1.0, 4.0, h01(i, 23u));
         grains[i] = g;
         return;

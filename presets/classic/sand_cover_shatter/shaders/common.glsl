@@ -11,7 +11,7 @@
 // Units: "cover units" (cu), 1 = the cover's width in px, origin at the cover's bottom-left, y up. A box of aspect
 // A = w / h spans x 0..1, y 0..1 / A.
 //
-// drive (48 x 2, rgba32f), from the play state and the spectrum: drive.frag.glsl. field (48 x 32): field.frag.glsl.
+// drive (48 x 3, rgba32f), from the play state and the spectrum: drive.frag.glsl.
 
 const uint G = 512u;
 const uint N = 262144u;
@@ -20,8 +20,6 @@ const float NF = 262144.0;
 const float D_RETURN = 0.55;    // seconds a grain of the play shatter takes to fly home
 const float PI = 3.14159265;
 const int BANDS = 48;             // 35 Hz .. 11 kHz, low to high
-const float FIELD_R = 0.75;       // the field's last row, cu from the cover's centre
-const float WAVE_ROWS_S = 44.0;   // of its 32 rows: about 1 cu a second
 
 uint pcg(uint v) {
     uint s = v * 747796405u + 2891336453u;

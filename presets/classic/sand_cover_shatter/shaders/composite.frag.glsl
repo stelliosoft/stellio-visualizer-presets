@@ -28,7 +28,12 @@ void main() {
     vec2 gd = (px - bc) / max(box.z, box.w);
     float rr = length(gd);
     float gb = atan(abs(gd.x), -gd.y) / PI;
-    float near = stvis_sample_target(u_pass_1, vec2((gb * float(BANDS - 1) + 0.5) / float(BANDS), 0.9)).x;
+    float gx = gb * float(BANDS - 1);
+    int gi = int(min(gx, float(BANDS - 2)));
+    vec2 n0 = stvis_fetch(u_pass_0, ivec2(gi, 1)).xy, n1 = stvis_fetch(u_pass_0, ivec2(gi + 1, 1)).xy;
+    n0.y = stvis_fetch(u_pass_0, ivec2(gi, 2)).w; n1.y = stvis_fetch(u_pass_0, ivec2(gi + 1, 2)).w;
+    vec2 nb = mix(n0, n1, gx - float(gi));
+    float near = min(0.6 * nb.x + nb.y, 1.2);
     col += sandTone * (0.10 + 0.22 * near) * exp(-rr * rr * 2.2);
     // a fine grain in the ground, a few motes glinting with the highs while playing
     float n = hash12(floor(px / max(u_dpi, 1.0)));
