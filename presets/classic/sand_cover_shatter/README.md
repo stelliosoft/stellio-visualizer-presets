@@ -3,11 +3,11 @@
 The album cover, drawn exactly where the player shows it (`u_cover_rect`), and 262,144 grains of sand in the cover's
 own colours. Paused, the cover is whole and still. Play shatters it, once and briefly: a small burst of sand from a
 random epicentre, drifting with the wind and swirling with the mids, that pours back bottom-up into the cover's shape
-within a second. While the music plays the cover stays made of sand and every grain
-moves by its own part of the spectrum, nothing moves the whole cover at once: the lows push out the sand at the bottom,
-the mids stir broad eddies through the middle, the highs make the top hop. A hit (a drum, a new note) throws its grains
-in the frame it is heard, and they fall back each at its own pace. There is no beat input. A pause gathers the sand home (the sand breathes out and
-is drawn in, the centre first) and the cover is whole again in 1.4 s, before the host's paused frame rate drops.
+within a second. While the music plays the cover stays made of sand and every grain moves by its own part of the
+spectrum, nothing moves the whole cover at once: the lows push out the sand at the bottom, the mids stir broad eddies
+through the middle, the highs make the top hop. A hit (a drum, a new note) throws its grains in the frame it is heard,
+and they fall back each at its own pace. There is no beat input. A pause gathers the sand home (the sand breathes out
+and is drawn in, the centre first) and the cover is whole again in 1.4 s, before the host's paused frame rate drops.
 Only play and pause break the cover: the music never does. Opened while playing, the sand forms in place.
 
 ## Play state

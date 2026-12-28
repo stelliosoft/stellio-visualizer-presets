@@ -45,7 +45,6 @@ void main() {
     vec2 home = vec2(bu.x, bu.y / A);
 
     vec4 d0 = stvis_fetch(u_pass_0, ivec2(0, 0));
-    vec4 d1 = stvis_fetch(u_pass_0, ivec2(1, 0));
     vec4 big = stvis_fetch(u_pass_0, ivec2(2, 0));
     vec4 gat = stvis_fetch(u_pass_0, ivec2(3, 0));
     vec4 c4 = stvis_fetch(u_pass_0, ivec2(4, 0));
@@ -130,7 +129,7 @@ void main() {
         off *= k * mix(CARRY, 0.75, mid);
         // the throw: most grains go together, in the same swells and eddies, so the picture bends like a dune; a few, others
         // each time, fly far and every way
-        uint draw = uint(u_time * 3.0) * 16u;
+        uint draw = uint(u_time * 3.0 + h01(i, 59u)) * 16u;   // each at its own moment: all at once twitched off the music
         float t1 = h01(i, 200u + draw), t2 = h01(i, 201u + draw);
         float fly = t1 * t1 * t1, ca = (h01(i, 202u + draw) - 0.5) * 2.2;
         vec2 flown = dir * out0 * fly * fly * (0.36 * low + 0.26 * mid) + mid * 0.09 * fly * eddy
