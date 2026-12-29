@@ -167,7 +167,7 @@ What the person sees: a row with the label and a circle filled with the colour; 
 
 Each modulator evaluates once per frame using seconds-based math (frame-rate independent):
 
-- **Envelope follower:** `{ "source": "energy"|"bass"|"low_mid"|"high_mid"|"treble"|"beat", "attack": 0.015, "release": 0.20 }`
+- **Envelope follower:** `{ "source": "energy"|"bass"|"low_mid"|"high_mid"|"treble"|"beat", "attack": 0.015, "release": 0.20 }` (`"beat"` is a guess and often offbeat: take a band)
 - **Phase accumulator:** `{ "integrate": "energy"|"bass"|"low_mid"|"high_mid"|"treble", "speed": 0.8, "base": 0.15 }` (`value += (base + source * speed) * dt`)
 - **EMA smoother:** `{ "smooth": "energy"|"bass"|..., "tau": 0.25 }` (`alpha = 1 - exp(-dt / tau)`)
 

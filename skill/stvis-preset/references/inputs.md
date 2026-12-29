@@ -22,7 +22,7 @@ Exact size: **432 bytes** (`27 × vec4`, `SG_UNIFORMLAYOUT_STD140`). Bound as `s
 | 5 | `80..95` | `u_event_times` | `vec4` | Seconds since last `(play_pause, track_change, seek, mode_change)` (`999.0` if never fired) |
 | 6 | `96..99` | `u_bpm` | `float` | The beat grid's tempo in BPM, `65..240` (its period to a row, `1/120 s`: within 1.7%); held while the grid has let go; `120.0` until it first locks |
 | 6 | `100..103` | `u_beat_phase` | `float` | `[0.0, 1.0)` phase within the current beat: `0.0` at each `u_beat_impulse` jump, advancing at `u_bpm` |
-| 6 | `104..107` | `u_beat_impulse` | `float` | `[0.0, 1.0]` 1.0 on each detected beat, decays `e^(-t/0.14 s)` |
+| 6 | `104..107` | `u_beat_impulse` | `float` | `[0.0, 1.0]` 1.0 on each detected beat, decays `e^(-t/0.14 s)`. A guess that is often offbeat: use the spectrum instead (`SKILL.md`, *Music into motion*) |
 | 6 | `108..111` | `u_energy` | `float` | Smoothed energy over its AGC peak `[0.0, 1.0]` |
 | 7 | `112..115` | `u_bass` | `float` | Smoothed band energy over its AGC peak `[0.0, 1.0]`, lowest quarter of the log range (`~20–110 Hz`) |
 | 7 | `116..119` | `u_low_mid` | `float` | Second quarter (`~110–630 Hz`) |
